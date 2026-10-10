@@ -1,0 +1,425 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { getPhotos } from "../services/photoService";
+import { loadImage } from "../services/imageService";
+import { CatalogObject, getCatalog } from "../services/planner/plannerService";
+import { TargetSheet } from "../components/TargetSheet";
+import {
+  createTarget,
+  deleteTarget,
+  getTargets,
+  Target,
+  updateTarget,
+} from "../services/targetService";
+import { formatDuration } from "../utils/format";
+
+import { Photo } from "../types/photo";
+
+interface TargetGroup {
+  key: string;
+  target: Target | null;
+  name: string;
+  photos: Photo[];
+  totalSeconds: number;
+}
+
+const UNASSIGNED = "__unassigned";
+
+function photoSeconds(photo: Photo) {
+  return (photo.exposure_seconds ?? 0) * (photo.exposure_count ?? 1);
+}
+
+function groupTargets(photos: Photo[], targets: Target[]): TargetGroup[] {
+  const groups = new Map<string, TargetGroup>();
+
+  // Targets without photos are still listed.
+  for (const target of targets) {
+    groups.set(target.id, {
+      key: target.id,
+      target,
+      name: target.name,
+      photos: [],
+      totalSeconds: 0,
+    });
+  }
+
+  for (const photo of photos) {
+    const key =
+      photo.target_id && groups.has(photo.target_id)
+        ? photo.target_id
+        : UNASSIGNED;
+
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        target: null,
+        name: "No target",
+        photos: [],
+        totalSeconds: 0,
+      });
+    }
+
+    const group = groups.get(key)!;
+
+    group.photos.push(photo);
+    group.totalSeconds += photoSeconds(photo);
+  }
+
+  const result = [...groups.values()];
+
+  for (const group of result) {
+    group.photos.sort((a, b) =>
+      (b.capture_date ?? "").localeCompare(a.capture_date ?? "")
+    );
+  }
+
+  // Photos without a target go last.
+  return result.sort((a, b) =>
+    a.key === UNASSIGNED
+      ? 1
+      : b.key === UNASSIGNED
+        ? -1
+        : a.name.localeCompare(b.name)
+  );
+}
+
+export function TargetsPage() {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [targetList, setTargetList] = useState<Target[]>([]);
+  const [images, setImages] = useState<Record<string, string>>({});
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [showForm, setShowForm] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formDescription, setFormDescription] = useState("");
+
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+
+  async function loadData() {
+    const [photoData, targetData] = await Promise.all([
+      getPhotos(),
+      getTargets(),
+    ]);
+
+    setPhotos(photoData);
+    setTargetList(targetData);
+  }
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  // Images load in the background, once per photo.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadImages() {
+      for (const photo of photos) {
+        if (images[photo.id]) continue;
+
+        try {
+          const image = await loadImage(photo.file_path);
+
+          if (cancelled) return;
+
+          setImages((current) => ({ ...current, [photo.id]: image }));
+        } catch (e) {
+          console.error("Failed to load image:", photo.file_path, e);
+        }
+      }
+    }
+
+    loadImages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [photos]);
+
+  const targets = useMemo(
+    () => groupTargets(photos, targetList),
+    [photos, targetList]
+  );
+
+  const selected =
+    targets.find((t) => t.key === selectedKey) ?? null;
+
+  const [catalog, setCatalog] = useState<CatalogObject[]>([]);
+
+  // Needed for sky position and preview; a failed download just hides them.
+  useEffect(() => {
+    getCatalog()
+      .then(setCatalog)
+      .catch((e) => console.error("Catalogue unavailable:", e));
+  }, []);
+
+  const normalise = (name: string) => name.replace(/\s+/g, "").toUpperCase();
+
+  const selectedObject =
+    selected?.target
+      ? (catalog.find(
+          (o) =>
+            normalise(o.name) === normalise(selected.target!.name) ||
+            (o.common_name !== "" &&
+              normalise(o.common_name) === normalise(selected.target!.name))
+        ) ?? null)
+      : null;
+
+  useEffect(() => {
+    setEditName(selected?.target?.name ?? "");
+    setEditDescription(selected?.target?.description ?? "");
+  }, [selectedKey, targetList]);
+
+  async function handleCreate() {
+    try {
+      const created = await createTarget(formName, formDescription);
+
+      setFormName("");
+      setFormDescription("");
+      setShowForm(false);
+      setError(null);
+
+      await loadData();
+
+      setSelectedKey(created.id);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function handleSave() {
+    if (!selected?.target) return;
+
+    try {
+      await updateTarget(selected.target.id, editName, editDescription);
+
+      setError(null);
+
+      await loadData();
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function handleDelete() {
+    if (!selected?.target) return;
+
+    await deleteTarget(selected.target.id);
+
+    setSelectedKey(null);
+
+    await loadData();
+  }
+
+  return (
+    <div className={selected?.target ? "sheet-open" : ""}>
+      <header className="header header-compact">
+        <h1>Targets</h1>
+      </header>
+
+      <div className="targets-layout">
+        <div className="targets-list">
+          <button
+            className="save-button"
+            onClick={() => setShowForm((s) => !s)}
+          >
+            {showForm ? "Cancel" : "New target"}
+          </button>
+
+          {showForm && (
+            <div className="event-form target-form">
+              <label>Name</label>
+              <input
+                className="metadata-input"
+                value={formName}
+                placeholder="e.g. M31"
+                onChange={(e) => setFormName(e.target.value)}
+              />
+
+              <label>Description</label>
+              <textarea
+                className="metadata-textarea compact-textarea"
+                value={formDescription}
+                onChange={(e) => setFormDescription(e.target.value)}
+              />
+
+              <button
+                className="save-button"
+                onClick={handleCreate}
+                disabled={!formName.trim()}
+              >
+                Create target
+              </button>
+
+              {error && !selected && (
+                <div className="events-error">{error}</div>
+              )}
+            </div>
+          )}
+          {targets.length === 0 && (
+            <div className="empty-library">
+              <h2>No targets yet</h2>
+
+              <p>Create a target, then assign it to photos.</p>
+            </div>
+          )}
+
+          {targets.map((target) => (
+            <div
+              key={target.key}
+              className={`target-card ${selected?.key === target.key ? "selected-photo" : ""}`}
+              onClick={() =>
+                setSelectedKey(
+                  selected?.key === target.key ? null : target.key
+                )
+              }
+            >
+              <div className="target-cover">
+                {target.photos[0] && images[target.photos[0].id] && (
+                  <img
+                    className="library-image"
+                    src={images[target.photos[0].id]}
+                    alt={target.name}
+                  />
+                )}
+              </div>
+
+              <div className="target-info">
+                <h3>{target.name}</h3>
+
+                <span className="muted">
+                  {target.photos.length}{" "}
+                  {target.photos.length === 1 ? "photo" : "photos"}
+                  {target.totalSeconds > 0 &&
+                    ` \u00b7 ${formatDuration(target.totalSeconds)}`}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="targets-detail">
+          {!selected && targets.length > 0 && (
+            <div className="details-empty">
+              <h3>No target selected</h3>
+
+              <p>Select a target to see its photos.</p>
+            </div>
+          )}
+
+          {selected && (
+            <>
+              <div className="editor-header">
+                <h2>{selected.name}</h2>
+
+                <button
+                  className="close-button"
+                  onClick={() => setSelectedKey(null)}
+                >
+                  Close
+                </button>
+              </div>
+
+              {selected.target && (
+                <div className="target-edit">
+                  <label>Name</label>
+                  <input
+                    className="metadata-input"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                  />
+
+                  <label>Description</label>
+                  <textarea
+                    className="metadata-textarea compact-textarea"
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                  />
+
+                  <div className="modal-actions target-actions">
+                    <button className="cancel-button" onClick={handleDelete}>
+                      Delete target
+                    </button>
+
+                    <button
+                      className="save-button target-save"
+                      onClick={handleSave}
+                      disabled={!editName.trim()}
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {error && <div className="events-error">{error}</div>}
+
+              <p className="muted">
+                {selected.photos.length}{" "}
+                {selected.photos.length === 1 ? "photo" : "photos"}
+                {selected.totalSeconds > 0 &&
+                  ` \u00b7 ${formatDuration(selected.totalSeconds)} total integration`}
+              </p>
+
+              <div className="targets-photos">
+                {selected.photos.length === 0 && (
+                  <p className="muted">
+                    No photos yet. Assign this target to a photo in the
+                    Photos tab.
+                  </p>
+                )}
+
+                {selected.photos.map((photo) => (
+                  <div key={photo.id} className="photo-library-card">
+                    <div className="photo-placeholder compact-photo">
+                      {images[photo.id] && (
+                        <img
+                          className="library-image"
+                          src={images[photo.id]}
+                          alt={selected.name}
+                        />
+                      )}
+                    </div>
+
+                    <div className="photo-library-content">
+                      <p className="photo-date">
+                        {photo.capture_date
+                          ? new Date(photo.capture_date).toLocaleDateString()
+                          : "Unknown Date"}
+                      </p>
+
+                      {photo.exposure_seconds && (
+                        <p className="photo-description">
+                          {photo.exposure_count
+                            ? `${photo.exposure_count} \u00d7 ${photo.exposure_seconds}s`
+                            : `${photo.exposure_seconds}s`}
+                        </p>
+                      )}
+
+                      {photo.notes && (
+                        <p className="photo-description">{photo.notes}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {selected?.target && (
+        <TargetSheet
+          title={selected.target.name}
+          subtitle={selectedObject?.common_name}
+          description={selected.target.description}
+          object={selectedObject}
+          photoCount={selected.photos.length}
+          onClose={() => setSelectedKey(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,30 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Photo {
+    pub id: String,
+
+    pub file_path: String,
+    pub thumbnail_path: Option<String>,
+
+    pub imported_at: Option<String>,
+
+    pub capture_date: Option<String>,
+    pub capture_date_source: Option<String>,
+
+    pub target_name: Option<String>,
+    pub target_source: Option<String>,
+    pub target_id: Option<String>,
+
+    pub location_name: Option<String>,
+    pub location_source: Option<String>,
+
+    pub notes: Option<String>,
+
+    pub exposure_seconds: Option<f64>,
+    pub exposure_count: Option<i64>,
+
+    pub equipment: Option<String>,
+
+    pub metadata_status: Option<String>,
+}

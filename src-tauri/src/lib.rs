@@ -1,0 +1,279 @@
+mod database;
+mod catalog_service;
+mod equipment_repository;
+mod weather_service;
+mod event_repository;
+mod events_service;
+mod exif_service;
+mod filename_parser;
+mod models;
+mod photo_repository;
+mod image_service;
+mod settings_repository;
+mod target_repository;
+
+use events_service::CelestialEvent;
+use models::Photo;
+use settings_repository::SettingsView;
+use target_repository::Target;
+
+// Async so window creation does not block the main thread (deadlocks on Windows).
+#[tauri::command]
+async fn open_image_window(
+    app: tauri::AppHandle,
+    path: String,
+    title: String,
+) -> Result<(), String> {
+    // Hex keeps arbitrary file paths safe inside the URL query.
+    let encoded: String = path.bytes().map(|b| format!("{:02x}", b)).collect();
+
+    let label = format!("viewer-{}", uuid::Uuid::new_v4().simple());
+
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        label,
+        tauri::WebviewUrl::App(format!("index.html?viewer={}", encoded).into()),
+    )
+    .title(title)
+    .inner_size(1200.0, 800.0)
+    .build()
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_catalog() -> Result<Vec<catalog_service::CatalogObject>, String> {
+    catalog_service::get_catalog().await
+}
+
+#[tauri::command]
+async fn fetch_weather(
+    latitude: f64,
+    longitude: f64,
+) -> Result<weather_service::WeatherForecast, String> {
+    weather_service::fetch_weather(latitude, longitude).await
+}
+
+#[tauri::command]
+fn get_setups() -> Result<Vec<equipment_repository::Setup>, String> {
+    equipment_repository::get_setups().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_setup(
+    name: String,
+    focal_length_mm: f64,
+    aperture_mm: f64,
+    camera_name: String,
+    sensor_width_mm: f64,
+    sensor_height_mm: f64,
+) -> Result<equipment_repository::Setup, String> {
+    equipment_repository::create_setup(
+        name,
+        focal_length_mm,
+        aperture_mm,
+        camera_name,
+        sensor_width_mm,
+        sensor_height_mm,
+    )
+}
+
+#[tauri::command]
+fn update_setup(
+    id: String,
+    name: String,
+    focal_length_mm: f64,
+    aperture_mm: f64,
+    camera_name: String,
+    sensor_width_mm: f64,
+    sensor_height_mm: f64,
+) -> Result<(), String> {
+    equipment_repository::update_setup(
+        id,
+        name,
+        focal_length_mm,
+        aperture_mm,
+        camera_name,
+        sensor_width_mm,
+        sensor_height_mm,
+    )
+}
+
+#[tauri::command]
+fn delete_setup(id: String) -> Result<(), String> {
+    equipment_repository::delete_setup(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_targets() -> Result<Vec<Target>, String> {
+    target_repository::get_targets().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_target(name: String, description: String) -> Result<Target, String> {
+    target_repository::create_target(name, description)
+}
+
+#[tauri::command]
+fn update_target(id: String, name: String, description: String) -> Result<(), String> {
+    target_repository::update_target(id, name, description)
+}
+
+#[tauri::command]
+fn delete_target(id: String) -> Result<(), String> {
+    target_repository::delete_target(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_settings() -> Result<SettingsView, String> {
+    settings_repository::load()
+        .map(|s| s.into_view())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_settings(
+    latitude: String,
+    longitude: String,
+    elevation: String,
+    astronomy_api_id: String,
+    astronomy_api_secret: Option<String>,
+) -> Result<(), String> {
+    settings_repository::save(
+        latitude,
+        longitude,
+        elevation,
+        astronomy_api_id,
+        astronomy_api_secret,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn refresh_photo_metadata(id: String) -> Result<(), String> {
+    photo_repository::refresh_metadata(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_custom_events() -> Result<Vec<CelestialEvent>, String> {
+    event_repository::get_custom_events().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_custom_event(
+    title: String,
+    date: String,
+    description: String,
+    has_time: bool,
+) -> Result<CelestialEvent, String> {
+    event_repository::create_custom_event(title, date, description, has_time)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_custom_event(id: String) -> Result<(), String> {
+    event_repository::delete_custom_event(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_favorite_event_ids() -> Result<Vec<String>, String> {
+    event_repository::get_favorite_event_ids().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_event_favorite(event_id: String, favorite: bool) -> Result<(), String> {
+    event_repository::set_event_favorite(event_id, favorite).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_celestial_events() -> Result<Vec<CelestialEvent>, String> {
+    events_service::fetch_events().await
+}
+
+#[tauri::command]
+fn add_photo(
+    file_path: String,
+) -> Result<(), String> {
+    photo_repository::insert_photo(file_path)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_photos() -> Result<Vec<Photo>, String> {
+    photo_repository::get_photos()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_photo(
+    id: String,
+) -> Result<(), String> {
+    photo_repository::delete_photo(id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn update_photo(
+    id: String,
+    target_id: Option<String>,
+    capture_date: String,
+    notes: String,
+    location_name: String,
+    exposure_seconds: Option<f64>,
+    exposure_count: Option<i64>,
+    equipment: String,
+) -> Result<(), String> {
+    photo_repository::update_photo(
+        id,
+        target_id,
+        capture_date,
+        notes,
+        location_name,
+        exposure_seconds,
+        exposure_count,
+        equipment,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    database::initialize_database()
+        .expect("Failed to initialize database");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(
+            tauri::generate_handler![
+                add_photo,
+                get_photos,
+                delete_photo,
+                update_photo,
+                get_settings,
+                save_settings,
+                fetch_celestial_events,
+                get_custom_events,
+                refresh_photo_metadata,
+                open_image_window,
+                get_catalog,
+                fetch_weather,
+                get_setups,
+                create_setup,
+                update_setup,
+                delete_setup,
+                get_targets,
+                create_target,
+                update_target,
+                delete_target,
+                create_custom_event,
+                delete_custom_event,
+                get_favorite_event_ids,
+                set_event_favorite,
+                image_service::load_image
+            ]
+        )
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
