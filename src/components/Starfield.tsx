@@ -4,9 +4,7 @@ import {
   drawSkyObject,
   makeSkyObject,
   mulberry32,
-  NEBULA_PALETTES,
   renderGalaxy,
-  renderNebula,
   renderSmudge,
   SkyObject,
   updateSkyObject,
@@ -99,22 +97,6 @@ export default function Starfield() {
       const unit = Math.max(Math.min(width, height) / 900, 0.7);
 
       const steps: (() => void)[] = [];
-
-      // const palettes = [...NEBULA_PALETTES].sort(() => rnd() - 0.5).slice(0, 3);
-
-      // for (const palette of palettes) {
-      //   steps.push(() =>
-      //     objects.push(
-      //       makeSkyObject(rnd, renderNebula(rnd, 200, palette), width, height, {
-      //         scale: (2.2 + rnd() * 1.2) * unit,
-      //         tilt: 1,
-      //         speed: 5,
-      //         spin: 0.004,
-      //         alpha: 0.85,
-      //       })
-      //     )
-      //   );
-      // }
 
       const galaxyCount = 2 + Math.floor(rnd() * 4);
 
