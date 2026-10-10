@@ -140,7 +140,7 @@ function App() {
               Events
             </button>
 
-            <button
+            {/* <button
               className={`nav-item ${activePage === "locations"
                   ? "active"
                   : ""
@@ -150,7 +150,7 @@ function App() {
               }
             >
               Locations
-            </button>
+            </button> */}
 
             <button
               className={`nav-item ${activePage === "equipment"
