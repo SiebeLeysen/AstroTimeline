@@ -24,6 +24,7 @@ import {
   setEventFavorite,
 } from "./services/astronomy/eventService";
 
+
 type Page =
   | "timeline"
   | "planner"

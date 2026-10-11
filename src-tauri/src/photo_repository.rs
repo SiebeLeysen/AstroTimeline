@@ -6,6 +6,8 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 use std::path::Path;
 use uuid::Uuid;
 
+use crate::database::database_path;
+
 fn target_from_path(file_path: &str) -> Option<String> {
     Path::new(file_path)
         .file_name()
@@ -14,7 +16,7 @@ fn target_from_path(file_path: &str) -> Option<String> {
 }
 
 pub fn insert_photo(file_path: String) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let exif = exif_service::read(&file_path);
     let target = target_from_path(&file_path);
@@ -64,7 +66,7 @@ pub fn insert_photo(file_path: String) -> Result<()> {
 
 // Fills only fields that are still empty, so manual edits are kept.
 pub fn refresh_metadata(id: String) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let file_path: String = conn.query_row(
         "SELECT file_path FROM photos WHERE id = ?1",
@@ -120,7 +122,7 @@ pub fn refresh_metadata(id: String) -> Result<()> {
 }
 
 pub fn get_photos() -> Result<Vec<Photo>> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let mut stmt = conn.prepare(
         "
@@ -181,7 +183,7 @@ pub fn get_photos() -> Result<Vec<Photo>> {
 }
 
 pub fn delete_photo(id: String) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     conn.execute(
         "
@@ -204,7 +206,7 @@ pub fn update_photo(
     exposure_count: Option<i64>,
     equipment: String,
 ) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let target_name: Option<String> = match &target_id {
         Some(target_id) => conn

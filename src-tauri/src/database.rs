@@ -1,3 +1,6 @@
+use std::fs;
+use std::path::PathBuf;
+
 use rusqlite::{Connection, Result};
 
 fn add_column_if_missing(
@@ -23,8 +26,24 @@ fn add_column_if_missing(
     Ok(())
 }
 
+pub fn database_path() -> PathBuf {
+    let home =
+        std::env::var("HOME")
+            .expect("HOME not set");
+
+    let app_dir = PathBuf::from(home)
+        .join("Library")
+        .join("Application Support")
+        .join("AstroTimeline");
+
+    fs::create_dir_all(&app_dir)
+        .expect("Failed to create app data directory");
+
+    app_dir.join("astrotimeline.db")
+}
+
 pub fn initialize_database() -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     conn.execute(
         "

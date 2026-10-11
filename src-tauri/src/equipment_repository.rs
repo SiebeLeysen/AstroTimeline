@@ -2,6 +2,8 @@ use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::database::database_path;
+
 #[derive(Serialize)]
 pub struct Setup {
     pub id: String,
@@ -14,7 +16,7 @@ pub struct Setup {
 }
 
 pub fn get_setups() -> Result<Vec<Setup>> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let mut stmt = conn.prepare(
         "
@@ -62,7 +64,7 @@ pub fn create_setup(
 ) -> Result<Setup, String> {
     validate(&name, focal_length_mm, sensor_width_mm, sensor_height_mm)?;
 
-    let conn = Connection::open("../astrotimeline.db").map_err(|e| e.to_string())?;
+    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
 
     let id = Uuid::new_v4().to_string();
 
@@ -106,7 +108,7 @@ pub fn update_setup(
 ) -> Result<(), String> {
     validate(&name, focal_length_mm, sensor_width_mm, sensor_height_mm)?;
 
-    let conn = Connection::open("../astrotimeline.db").map_err(|e| e.to_string())?;
+    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
 
     conn.execute(
         "
@@ -131,7 +133,7 @@ pub fn update_setup(
 }
 
 pub fn delete_setup(id: String) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     conn.execute("DELETE FROM equipment_setups WHERE id = ?1", [&id])?;
 

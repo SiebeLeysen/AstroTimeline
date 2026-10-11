@@ -1,6 +1,8 @@
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::Serialize;
 
+use crate::database::database_path;
+
 pub struct Settings {
     pub latitude: String,
     pub longitude: String,
@@ -53,7 +55,7 @@ fn set(conn: &Connection, key: &str, value: &str) -> Result<()> {
 }
 
 pub fn load() -> Result<Settings> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     Ok(Settings {
         latitude: get(&conn, "latitude")?,
@@ -72,7 +74,7 @@ pub fn save(
     astronomy_api_id: String,
     astronomy_api_secret: Option<String>,
 ) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     set(&conn, "latitude", latitude.trim())?;
     set(&conn, "longitude", longitude.trim())?;

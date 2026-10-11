@@ -2,9 +2,10 @@ use rusqlite::{Connection, Result, params};
 use uuid::Uuid;
 
 use crate::events_service::CelestialEvent;
+use crate::database::database_path;
 
 pub fn get_custom_events() -> Result<Vec<CelestialEvent>> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let mut stmt = conn.prepare(
         "
@@ -37,7 +38,7 @@ pub fn create_custom_event(
     description: String,
     has_time: bool,
 ) -> Result<CelestialEvent> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let id = format!("custom-{}", Uuid::new_v4());
 
@@ -63,7 +64,7 @@ pub fn create_custom_event(
 }
 
 pub fn delete_custom_event(id: String) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     conn.execute("DELETE FROM custom_events WHERE id = ?1", [&id])?;
     conn.execute("DELETE FROM favorite_events WHERE event_id = ?1", [&id])?;
@@ -72,7 +73,7 @@ pub fn delete_custom_event(id: String) -> Result<()> {
 }
 
 pub fn get_favorite_event_ids() -> Result<Vec<String>> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let mut stmt = conn.prepare("SELECT event_id FROM favorite_events")?;
 
@@ -82,7 +83,7 @@ pub fn get_favorite_event_ids() -> Result<Vec<String>> {
 }
 
 pub fn set_event_favorite(event_id: String, favorite: bool) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     if favorite {
         conn.execute(

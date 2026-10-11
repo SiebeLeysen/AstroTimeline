@@ -2,6 +2,8 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::database::database_path;
+
 #[derive(Serialize)]
 pub struct Target {
     pub id: String,
@@ -10,7 +12,7 @@ pub struct Target {
 }
 
 pub fn get_targets() -> Result<Vec<Target>> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let mut stmt =
         conn.prepare("SELECT id, name, description FROM targets ORDER BY name")?;
@@ -51,7 +53,7 @@ pub fn get_or_create(conn: &Connection, name: &str) -> Result<String> {
 }
 
 pub fn create_target(name: String, description: String) -> Result<Target, String> {
-    let conn = Connection::open("../astrotimeline.db").map_err(|e| e.to_string())?;
+    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
 
     let name = name.trim().to_string();
 
@@ -79,7 +81,7 @@ pub fn create_target(name: String, description: String) -> Result<Target, String
 }
 
 pub fn update_target(id: String, name: String, description: String) -> Result<(), String> {
-    let conn = Connection::open("../astrotimeline.db").map_err(|e| e.to_string())?;
+    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
 
     let name = name.trim().to_string();
 
@@ -110,7 +112,7 @@ pub fn update_target(id: String, name: String, description: String) -> Result<()
 }
 
 pub fn delete_target(id: String) -> Result<()> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     conn.execute(
         "UPDATE photos SET target_id = NULL, target_name = NULL, target_source = NULL WHERE target_id = ?1",

@@ -2,6 +2,8 @@ use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 use std::time::Duration;
 
+use crate::database::database_path;
+
 #[derive(Serialize, Clone)]
 pub struct CatalogObject {
     pub name: String,
@@ -127,7 +129,7 @@ fn parse_catalog(text: &str) -> Vec<CatalogObject> {
 }
 
 fn load_cached() -> Result<Vec<CatalogObject>> {
-    let conn = Connection::open("../astrotimeline.db")?;
+    let conn = Connection::open(database_path())?;
 
     let mut stmt = conn.prepare(
         "
@@ -155,7 +157,7 @@ fn load_cached() -> Result<Vec<CatalogObject>> {
 }
 
 fn store(objects: &[CatalogObject]) -> Result<()> {
-    let mut conn = Connection::open("../astrotimeline.db")?;
+    let mut conn = Connection::open(database_path())?;
     let tx = conn.transaction()?;
 
     tx.execute("DELETE FROM catalog_objects", [])?;
