@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Dropdown } from "../components/Dropdown";
+import { notify } from "../components/toast";
 import {
   createSetup,
   deleteSetup,
@@ -95,8 +97,10 @@ export function EquipmentPage() {
     try {
       if (editingId) {
         await updateSetup(editingId, input);
+        notify("Setup saved");
       } else {
         await createSetup(input);
+        notify("Setup created");
       }
 
       setShowForm(false);
@@ -170,11 +174,17 @@ export function EquipmentPage() {
           />
 
           <label>Sensor preset</label>
-          <select
-            className="metadata-input"
+          <Dropdown
+            searchable
             value=""
-            onChange={(e) => {
-              const preset = SENSOR_PRESETS[Number(e.target.value)];
+            placeholder="Choose a common sensor..."
+            options={SENSOR_PRESETS.map((p, i) => ({
+              value: String(i),
+              label: p.name,
+              sub: `${p.width} x ${p.height} mm`,
+            }))}
+            onChange={(v) => {
+              const preset = SENSOR_PRESETS[Number(v)];
 
               if (preset) {
                 update({
@@ -184,15 +194,7 @@ export function EquipmentPage() {
                 });
               }
             }}
-          >
-            <option value="">Choose a common sensor...</option>
-
-            {SENSOR_PRESETS.map((p, i) => (
-              <option key={p.name} value={i}>
-                {p.name} ({p.width} x {p.height} mm)
-              </option>
-            ))}
-          </select>
+          />
 
           <div className="metadata-row">
             <div>

@@ -18,14 +18,14 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "photo", label: "Photos" },
   { key: "eclipse", label: "Eclipses" },
   { key: "meteor_shower", label: "Meteor showers" },
-  { key: "moon_phase", label: "Moon phases" },
+  { key: "planet", label: "Planets" },
   { key: "season", label: "Seasons" },
   { key: "custom", label: "My events" },
 ];
 
 const STORAGE_KEY = "timeline-hidden";
 
-// Moon phases are frequent, so they start hidden.
+// Nothing is hidden by default.
 function loadHidden(): Set<FilterKey> {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -35,7 +35,7 @@ function loadHidden(): Set<FilterKey> {
     // Fall through to the default.
   }
 
-  return new Set<FilterKey>(["moon_phase"]);
+  return new Set<FilterKey>();
 }
 
 function itemKey(item: TimelineItem): FilterKey {
@@ -51,12 +51,19 @@ interface TimelinePageProps {
 
   // Bumped by the parent when events change, to reload the timeline.
   version: number;
+
+  onToggleFavorite: () => void;
+  onDeleteEvent: () => void;
+  onOpenImage: () => void;
 }
 
 export function TimelinePage({
   selectedItem,
   setSelectedItem,
   version,
+  onToggleFavorite,
+  onDeleteEvent,
+  onOpenImage,
 }: TimelinePageProps) {
   const [items, setItems] = useState<
     TimelineItem[]
@@ -131,6 +138,9 @@ export function TimelinePage({
         items={visibleItems}
         selectedItem={selectedItem}
         onSelect={setSelectedItem}
+        onToggleFavorite={onToggleFavorite}
+        onDeleteEvent={onDeleteEvent}
+        onOpenImage={onOpenImage}
         />
     </div>
     );

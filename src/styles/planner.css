@@ -1,0 +1,170 @@
+/* --------------------
+   PLANNER
+-------------------- */
+
+.planner {
+  padding: 20px 40px 0;
+}
+
+.sky-card {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 20px 24px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.sky-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 4px solid currentColor;
+}
+
+.sky-score strong {
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.sky-score span {
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.sky-details h2 {
+  margin: 0 0 6px;
+}
+
+.sky-details p {
+  margin: 4px 0;
+}
+
+.score-excellent {
+  color: var(--green);
+}
+
+.score-good {
+  color: #84cc16;
+}
+
+.score-fair {
+  color: var(--amber);
+}
+
+.score-poor {
+  color: var(--red);
+}
+
+.factor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.factor-row {
+  display: grid;
+  grid-template-columns: 90px 200px 1fr;
+  align-items: center;
+  gap: 14px;
+}
+
+.factor-label {
+  font-weight: 600;
+}
+
+.factor-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.factor-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.hour-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 86px;
+  margin-top: 16px;
+}
+
+.hour-col {
+  flex: 1;
+  max-width: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+}
+
+.hour-label {
+  height: 16px;
+  margin-top: 4px;
+  font-size: 0.68rem;
+  line-height: 16px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.hour-caption {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+}
+
+.hour-cell {
+  border-radius: 4px 4px 0 0;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.hour-daylight .hour-cell {
+  opacity: 0.3;
+}
+
+.planner-setup {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.planner-setup h2 {
+  margin: 0;
+}
+
+.planner-targets {
+  padding: 16px 0 40px;
+}
+
+.target-score {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.reason-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.setup-row {
+  align-items: center;
+}

@@ -1,5 +1,3 @@
-import { TimelineItem } from "../../types/timeline";
-
 // Wide enough for the widest card, so neighbours never touch.
 export const CARD_WIDTH = 220;
 
@@ -18,28 +16,23 @@ interface Level {
   height: number;
 }
 
-function estimateHeight(item: TimelineItem) {
-  if (item.type === "event") return 135;
-
-  return item.image ? 185 : 95;
-}
-
 // Cards go on whichever side and row is free, so items spread over the whole height.
 export function layoutItems(
-  entries: { item: TimelineItem; left: number }[],
+  entries: { id: string; left: number; height: number; width?: number }[],
   halfHeight: number
-): Map<string, Placement> {
+): { placements: Map<string, Placement>; overflowed: boolean } {
   const sides: Record<"top" | "bottom", Level[]> = { top: [], bottom: [] };
   const assigned: { id: string; side: "top" | "bottom"; level: number }[] = [];
+  // True when some card had to overlap another because no free row was left.
+  let overflowed = false;
 
   const used = (side: "top" | "bottom") =>
     sides[side].reduce((sum, l) => sum + l.height + GAP_Y, CONNECTOR_BASE);
 
   const sorted = [...entries].sort((a, b) => a.left - b.left);
 
-  sorted.forEach(({ item, left }, index) => {
-    const height = estimateHeight(item);
-    const start = left - CARD_WIDTH / 2;
+  sorted.forEach(({ id, left, height, width = CARD_WIDTH }, index) => {
+    const start = left - width / 2;
     const order: ("top" | "bottom")[] =
       index % 2 === 0 ? ["top", "bottom"] : ["bottom", "top"];
 
@@ -68,6 +61,7 @@ export function layoutItems(
 
     // No free slot: overlap the row that frees up soonest.
     if (!placed) {
+      overflowed = true;
       let best: { side: "top" | "bottom"; level: number; right: number } | null = null;
 
       for (const side of order) {
@@ -89,10 +83,10 @@ export function layoutItems(
 
     const level = sides[placed.side][placed.level];
 
-    level.right = Math.max(level.right, start + CARD_WIDTH);
+    level.right = Math.max(level.right, start + width);
     level.height = Math.max(level.height, height);
 
-    assigned.push({ id: item.id, side: placed.side, level: placed.level });
+    assigned.push({ id, side: placed.side, level: placed.level });
   });
 
   const result = new Map<string, Placement>();
@@ -107,5 +101,5 @@ export function layoutItems(
     result.set(id, { side, connector: offset });
   }
 
-  return result;
+  return { placements: result, overflowed };
 }

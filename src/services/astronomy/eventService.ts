@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
+import { planetEvents } from "./planetEvents";
+import { notify } from "../../components/toast";
 
 export type CelestialEventKind =
   | "eclipse"
   | "meteor_shower"
-  | "moon_phase"
+  | "planet"
   | "season"
   | "custom";
 
@@ -68,10 +70,13 @@ export interface LoadedEvents {
   error: string | null;
 }
 
-export async function loadEvents(refresh = false): Promise<LoadedEvents> {
+export async function loadEvents(
+  refresh = false,
+  includePast = false
+): Promise<LoadedEvents> {
   let error: string | null = null;
 
-  const [remote, custom, favoriteIds] = await Promise.all([
+  const [remote, custom, favoriteIds, tags] = await Promise.all([
     fetchRemoteEvents(refresh).catch((e) => {
       error = String(e);
 
@@ -79,11 +84,21 @@ export async function loadEvents(refresh = false): Promise<LoadedEvents> {
     }),
     invoke<RawEvent[]>("get_custom_events"),
     invoke<string[]>("get_favorite_event_ids"),
+    invoke<{ event_id: string; title: string; date: string }[]>("get_photo_event_tags"),
   ]);
 
   const favorites = new Set(favoriteIds);
 
-  const events = [...remote, ...custom]
+  const now = Date.now();
+
+  const planets = planetEvents(
+    new Date(now - 60 * 86400000),
+    new Date(now + 120 * 86400000)
+  ).map((e) => ({ ...e, date: e.date.toISOString() }));
+
+  const events = [...remote, ...custom, ...planets]
+    // The timeline shows the Moon as an indicator, not as events.
+    .filter((e) => (e.kind as string) !== "moon_phase")
     .map((e) => ({
       ...e,
       date: new Date(e.date),
@@ -91,25 +106,61 @@ export async function loadEvents(refresh = false): Promise<LoadedEvents> {
     }))
     .sort((a, b) => a.date.getTime() - b.date.getTime());
 
-  return { events, error };
+  // Tagged events stay listed even when their source no longer reports them.
+  const known = new Set(events.map((e) => e.id));
+
+  for (const tag of tags) {
+    if (known.has(tag.event_id)) continue;
+
+    known.add(tag.event_id);
+
+    events.push({
+      id: tag.event_id,
+      kind: "custom",
+      title: tag.title,
+      date: new Date(tag.date),
+      description: "Event from your tagged photos.",
+      source: "Your photos",
+      has_time: true,
+      visible: null,
+      visibility_note: "",
+      favorite: favorites.has(tag.event_id),
+    });
+  }
+
+  // Past events are only kept when a photo is attached; tagging itself needs them all.
+  const tagged = new Set(tags.map((t) => t.event_id));
+  const today = new Date();
+
+  today.setHours(0, 0, 0, 0);
+
+  const visible = events
+    .filter((e) => includePast || e.date >= today || tagged.has(e.id))
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  return { events: visible, error };
 }
 
 export function setEventFavorite(eventId: string, favorite: boolean) {
   return invoke("set_event_favorite", { eventId, favorite });
 }
 
-export function createCustomEvent(
+export async function createCustomEvent(
   title: string,
   date: Date,
   description: string,
   hasTime: boolean
 ) {
-  return invoke("create_custom_event", {
+  const result = await invoke("create_custom_event", {
     title,
     date: date.toISOString(),
     description,
     hasTime,
   });
+
+  notify("Event added");
+
+  return result;
 }
 
 export function deleteCustomEvent(id: string) {

@@ -128,7 +128,7 @@ fn parse_catalog(text: &str) -> Vec<CatalogObject> {
     objects
 }
 
-fn load_cached() -> Result<Vec<CatalogObject>> {
+pub fn load_cached() -> Result<Vec<CatalogObject>> {
     let conn = Connection::open(database_path())?;
 
     let mut stmt = conn.prepare(

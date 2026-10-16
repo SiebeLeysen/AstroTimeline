@@ -1,6 +1,8 @@
 import { ReactNode, useEffect, useState } from "react";
 
 import { CatalogObject } from "../services/planner/plannerService";
+import { SOLAR_NAMES } from "../services/planner/solarSystem";
+import { SolarPreview } from "./SolarPreview";
 import { Fov, PlanTarget } from "../services/planner/planner";
 
 interface Props {
@@ -128,7 +130,9 @@ export function TargetSheet({
       </div>
 
       <div className="sheet-body">
-        {object ? (
+        {object && SOLAR_NAMES.has(object.name) ? (
+          <SolarPreview object={object} />
+        ) : object ? (
           <Preview object={object} fov={fov} />
         ) : (
           <p className="muted">

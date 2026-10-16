@@ -9,19 +9,21 @@ pub struct Target {
     pub id: String,
     pub name: String,
     pub description: String,
+    pub goal_hours: f64,
 }
 
 pub fn get_targets() -> Result<Vec<Target>> {
     let conn = Connection::open(database_path())?;
 
     let mut stmt =
-        conn.prepare("SELECT id, name, description FROM targets ORDER BY name")?;
+        conn.prepare("SELECT id, name, description, COALESCE(goal_hours, 0) FROM targets ORDER BY name")?;
 
     let rows = stmt.query_map([], |row| {
         Ok(Target {
             id: row.get(0)?,
             name: row.get(1)?,
             description: row.get(2)?,
+            goal_hours: row.get(3)?,
         })
     })?;
 
@@ -77,6 +79,7 @@ pub fn create_target(name: String, description: String) -> Result<Target, String
         id,
         name,
         description: description.trim().to_string(),
+        goal_hours: 0.0,
     })
 }
 
@@ -107,6 +110,17 @@ pub fn update_target(id: String, name: String, description: String) -> Result<()
         params![id, name],
     )
     .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+pub fn set_goal(id: String, hours: f64) -> Result<()> {
+    let conn = Connection::open(database_path())?;
+
+    conn.execute(
+        "UPDATE targets SET goal_hours = ?2 WHERE id = ?1",
+        params![id, hours.max(0.0)],
+    )?;
 
     Ok(())
 }

@@ -23,6 +23,9 @@ pub struct CelestialEvent {
 const USNO: &str = "https://aa.usno.navy.mil/api";
 const ASTRONOMY_API: &str = "https://api.astronomyapi.com/api/v2";
 
+// How far ahead events are fetched and listed.
+const HORIZON_DAYS: i64 = 120;
+
 // Typical annual peaks (month, day, name, ZHR, radiant declination in degrees).
 // Dates vary by about a day per year.
 const METEOR_SHOWERS: &[(u32, u32, &str, u32, f64)] = &[
@@ -169,64 +172,13 @@ fn meteor_showers(now: DateTime<Utc>, latitude: Option<f64>) -> Vec<CelestialEve
     events
 }
 
-async fn usno_moon_phases(
-    client: &Client,
-    now: DateTime<Utc>,
-) -> Result<Vec<CelestialEvent>, String> {
-    let url = format!(
-        "{}/moon/phases/date?date={}-{}-{}&nump=48",
-        USNO,
-        now.year(),
-        now.month(),
-        now.day()
-    );
-
-    let json = get_json(client.get(url)).await?;
-    let mut events = Vec::new();
-
-    for item in json["phasedata"].as_array().into_iter().flatten() {
-        let phase = item["phase"]
-            .as_str()
-            .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-
-        if phase != "Full Moon" && phase != "New Moon" {
-            continue;
-        }
-
-        let Some(date) = usno_datetime(item) else { continue };
-
-        if date < now {
-            continue;
-        }
-
-        let description = if phase == "Full Moon" {
-            "Bright sky, best for narrowband imaging."
-        } else {
-            "Darkest skies, best for deep sky imaging."
-        };
-
-        events.push(make_event(
-            "moon_phase",
-            phase,
-            date,
-            description.to_string(),
-            "US Naval Observatory",
-        ));
-    }
-
-    Ok(events)
-}
-
 async fn usno_seasons(
     client: &Client,
     now: DateTime<Utc>,
 ) -> Result<Vec<CelestialEvent>, String> {
     let mut events = Vec::new();
 
-    for year in [now.year(), now.year() + 1] {
+    for year in now.year()..=(now + chrono::Duration::days(HORIZON_DAYS)).year() {
         let json = get_json(client.get(format!("{}/seasons?year={}", USNO, year))).await?;
 
         for item in json["data"].as_array().into_iter().flatten() {
@@ -265,7 +217,7 @@ async fn usno_solar_eclipses(
 ) -> Result<Vec<CelestialEvent>, String> {
     let mut events = Vec::new();
 
-    for year in [now.year(), now.year() + 1] {
+    for year in now.year()..=(now + chrono::Duration::days(HORIZON_DAYS)).year() {
         let json = get_json(client.get(format!("{}/eclipses/solar/year?year={}", USNO, year))).await?;
 
         for item in json["eclipses_in_year"].as_array().into_iter().flatten() {
@@ -303,7 +255,7 @@ async fn astronomy_api_eclipses(
     now: DateTime<Utc>,
 ) -> Result<Vec<CelestialEvent>, String> {
     let from = now.format("%Y-%m-%d").to_string();
-    let to = (now + chrono::Duration::days(365)).format("%Y-%m-%d").to_string();
+    let to = (now + chrono::Duration::days(HORIZON_DAYS)).format("%Y-%m-%d").to_string();
     let mut events = Vec::new();
 
     for body in ["sun", "moon"] {
@@ -382,7 +334,8 @@ pub async fn fetch_events() -> Result<Vec<CelestialEvent>, String> {
         .build()
         .map_err(|e| e.to_string())?;
 
-    let now = Utc::now();
+    // Recent past events stay listed so photos taken at them can still be tagged.
+    let now = Utc::now() - chrono::Duration::days(60);
 
     let mut events = meteor_showers(now, settings.latitude.trim().parse::<f64>().ok());
     let mut errors: Vec<String> = Vec::new();
@@ -392,7 +345,6 @@ pub async fn fetch_events() -> Result<Vec<CelestialEvent>, String> {
         Err(e) => errors.push(format!("{}: {}", source, e)),
     };
 
-    collect("Moon phases", usno_moon_phases(&client, now).await);
     collect("Seasons", usno_seasons(&client, now).await);
 
     let has_astronomy_api = !settings.astronomy_api_id.is_empty()
@@ -414,6 +366,11 @@ pub async fn fetch_events() -> Result<Vec<CelestialEvent>, String> {
         eprintln!("Event sources failed: {}", errors.join("; "));
     }
 
+    events.retain(|e| {
+        DateTime::parse_from_rfc3339(&e.date)
+            .map(|d| d.with_timezone(&Utc) <= now + chrono::Duration::days(HORIZON_DAYS))
+            .unwrap_or(true)
+    });
     events.sort_by(|a, b| a.date.cmp(&b.date));
 
     Ok(events)

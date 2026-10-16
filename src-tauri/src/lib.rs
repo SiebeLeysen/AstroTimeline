@@ -8,9 +8,14 @@ mod exif_service;
 mod filename_parser;
 mod models;
 mod photo_repository;
+mod photo_event_repository;
 mod image_service;
 mod settings_repository;
 mod target_repository;
+mod solve_service;
+mod session_repository;
+mod maintenance_service;
+mod planned_session_repository;
 
 use events_service::CelestialEvent;
 use models::Photo;
@@ -24,20 +29,29 @@ async fn open_image_window(
     path: String,
     title: String,
 ) -> Result<(), String> {
-    // Hex keeps arbitrary file paths safe inside the URL query.
-    let encoded: String = path.bytes().map(|b| format!("{:02x}", b)).collect();
+    // Hex keeps arbitrary file paths and titles safe inside the URL query.
+    let hex = |s: &str| -> String { s.bytes().map(|b| format!("{:02x}", b)).collect() };
 
     let label = format!("viewer-{}", uuid::Uuid::new_v4().simple());
 
-    tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         &app,
         label,
-        tauri::WebviewUrl::App(format!("index.html?viewer={}", encoded).into()),
+        tauri::WebviewUrl::App(
+            format!("index.html?viewer={}&title={}", hex(&path), hex(&title)).into(),
+        ),
     )
     .title(title)
-    .inner_size(1200.0, 800.0)
-    .build()
-    .map_err(|e| e.to_string())?;
+    .inner_size(1280.0, 860.0)
+    .min_inner_size(640.0, 420.0)
+    .center();
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    builder.build().map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -103,6 +117,95 @@ fn update_setup(
 #[tauri::command]
 fn delete_setup(id: String) -> Result<(), String> {
     equipment_repository::delete_setup(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_photo_event_tags() -> Result<Vec<photo_event_repository::PhotoEventTag>, String> {
+    photo_event_repository::get_tags().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_photo_event_tag(
+    photo_id: String,
+    event_id: String,
+    title: String,
+    date: String,
+) -> Result<(), String> {
+    photo_event_repository::add_tag(photo_id, event_id, title, date).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_photo_event_tag(photo_id: String, event_id: String) -> Result<(), String> {
+    photo_event_repository::remove_tag(photo_id, event_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_setting(key: String) -> Result<String, String> {
+    settings_repository::get_value(&key).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_setting(key: String, value: String) -> Result<(), String> {
+    settings_repository::set_value(&key, &value).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_planned_sessions() -> Result<Vec<planned_session_repository::PlannedSession>, String> {
+    planned_session_repository::get_planned().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_planned_session(
+    night: String,
+    target_name: String,
+    notes: String,
+) -> Result<planned_session_repository::PlannedSession, String> {
+    planned_session_repository::create_planned(night, target_name, notes).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_planned_session(id: String) -> Result<(), String> {
+    planned_session_repository::delete_planned(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn backup_database(dest: String) -> Result<(), String> {
+    maintenance_service::backup(dest)
+}
+
+#[tauri::command]
+fn restore_database(source: String) -> Result<(), String> {
+    maintenance_service::restore(source)
+}
+
+#[tauri::command]
+fn get_missing_photos() -> Result<Vec<maintenance_service::MissingPhoto>, String> {
+    maintenance_service::missing_photos()
+}
+
+#[tauri::command]
+fn relink_photos(folder: String) -> Result<usize, String> {
+    maintenance_service::relink(folder)
+}
+
+#[tauri::command]
+fn get_session_notes() -> Result<Vec<session_repository::SessionNote>, String> {
+    session_repository::get_notes().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_session_note(night: String, notes: String, rating: i64) -> Result<(), String> {
+    session_repository::save_note(night, notes, rating).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_target_goal(id: String, hours: f64) -> Result<(), String> {
+    target_repository::set_goal(id, hours).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn solve_photo(id: String) -> Result<solve_service::SolveResult, String> {
+    solve_service::solve_photo(id).await
 }
 
 #[tauri::command]
@@ -194,15 +297,40 @@ async fn fetch_celestial_events() -> Result<Vec<CelestialEvent>, String> {
 #[tauri::command]
 fn add_photo(
     file_path: String,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     photo_repository::insert_photo(file_path)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn find_duplicate_photos() -> Result<Vec<String>, String> {
+    photo_repository::find_duplicates().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn get_photos() -> Result<Vec<Photo>, String> {
     photo_repository::get_photos()
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_photos(ids: Vec<String>) -> Result<(), String> {
+    photo_repository::delete_photos(ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn group_photos(ids: Vec<String>) -> Result<String, String> {
+    photo_repository::group_photos(ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn ungroup_photos(ids: Vec<String>) -> Result<(), String> {
+    photo_repository::ungroup_photos(ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_photo_stage(id: String, stage: Option<String>) -> Result<(), String> {
+    photo_repository::set_stage(id, stage).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -251,6 +379,11 @@ pub fn run() {
                 add_photo,
                 get_photos,
                 delete_photo,
+                delete_photos,
+                find_duplicate_photos,
+                group_photos,
+                ungroup_photos,
+                set_photo_stage,
                 update_photo,
                 get_settings,
                 save_settings,
@@ -264,6 +397,22 @@ pub fn run() {
                 create_setup,
                 update_setup,
                 delete_setup,
+                get_photo_event_tags,
+                add_photo_event_tag,
+                remove_photo_event_tag,
+                get_setting,
+                set_setting,
+                set_target_goal,
+                get_session_notes,
+                backup_database,
+                restore_database,
+                get_missing_photos,
+                relink_photos,
+                get_planned_sessions,
+                create_planned_session,
+                delete_planned_session,
+                save_session_note,
+                solve_photo,
                 get_targets,
                 create_target,
                 update_target,
@@ -272,8 +421,9 @@ pub fn run() {
                 delete_custom_event,
                 get_favorite_event_ids,
                 set_event_favorite,
-                image_service::load_image
-            ]
+                image_service::load_image,
+                image_service::load_thumbnail,
+                image_service::write_binary_file            ]
         )
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

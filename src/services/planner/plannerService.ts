@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { solarSystemObjects } from "./solarSystem";
 
 export interface CatalogObject {
   name: string;
@@ -44,8 +45,10 @@ export interface Setup {
 
 export type SetupInput = Omit<Setup, "id">;
 
-export function getCatalog() {
-  return invoke<CatalogObject[]>("get_catalog");
+export async function getCatalog() {
+  const deepSky = await invoke<CatalogObject[]>("get_catalog");
+
+  return [...deepSky, ...solarSystemObjects()];
 }
 
 export function fetchWeather(latitude: number, longitude: number) {

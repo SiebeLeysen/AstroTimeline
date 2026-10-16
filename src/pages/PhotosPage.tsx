@@ -1,19 +1,57 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { importPhotos } from "../services/photoImportService";
+import { importPaths, importPhotos, isImagePath } from "../services/photoImportService";
+import { autoGroupNew } from "../services/autoGroup";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
     getPhotos,
     deletePhoto,
+    deletePhotos,
+    findDuplicatePhotos,
+    groupPhotos,
+    ungroupPhotos,
+    setPhotoStage,
     updatePhoto,
     refreshPhotoMetadata,
 } from "../services/photoService";
-import { loadImage, openImageWindow } from "../services/imageService";
+import { loadThumbnails } from "../services/imageService";
+import { Lightbox } from "../components/Lightbox";
+import { PhotoFilters } from "../components/photos/PhotoFilters";
+import { SelectionBar } from "../components/photos/SelectionBar";
+import { LibraryBanners } from "../components/photos/LibraryBanners";
+import { BulkChanges, BulkEditModal } from "../components/photos/BulkEditModal";
+import { RemoveModal } from "../components/photos/RemoveModal";
+import { PhotoTile, Tile } from "../components/photos/PhotoTile";
+import { STAGE_LABELS } from "../components/photos/stages";
+import { usePersisted } from "../hooks/usePersisted";
+import { getMissingPhotos, relinkPhotos } from "../services/maintenanceService";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getTargets, Target } from "../services/targetService";
+import {
+    addPhotoEventTag,
+    getPhotoEventTags,
+    PhotoEventTag,
+    removePhotoEventTag,
+} from "../services/photoService";
+import { CelestialEvent, loadEvents } from "../services/astronomy/eventService";
 import { TargetPicker } from "../components/TargetPicker";
-import { FullResolutionPrompt } from "../components/FullResolutionPrompt";
+import { Dropdown } from "../components/Dropdown";
+import { notify } from "../components/toast";
+import { solvePhoto, getSetting } from "../services/solveService";
 
 import { Photo } from "../types/photo";
 import { formatDuration } from "../utils/format";
+
+// Events within a few days of the capture date, or all of them when the date is unknown.
+function nearbyEvents(events: CelestialEvent[], captureDate: string) {
+    if (!captureDate) return events;
+
+    const taken = new Date(captureDate).getTime();
+
+    return events.filter(
+        (e) => Math.abs(e.date.getTime() - taken) <= 3 * 86400000
+    );
+}
 
 export function PhotosPage() {
     const [photos, setPhotos] = useState<Photo[]>([]);
@@ -29,14 +67,18 @@ export function PhotosPage() {
     const [photoToDelete, setPhotoToDelete] =
         useState<Photo | null>(null);
 
-    const [photoToOpen, setPhotoToOpen] =
-        useState<Photo | null>(null);
 
     const [targetId, setTargetId] =
         useState("");
 
     const [targets, setTargets] =
         useState<Target[]>([]);
+
+    const [eventTags, setEventTags] =
+        useState<PhotoEventTag[]>([]);
+
+    const [allEvents, setAllEvents] =
+        useState<CelestialEvent[]>([]);
 
     const [captureDate, setCaptureDate] =
         useState("");
@@ -64,31 +106,203 @@ export function PhotosPage() {
             ? parsedSeconds * parsedCount
             : 0;
 
-    async function loadPhotos() {
-        const data = await getPhotos();
+    const [query, setQuery] = usePersisted("photoQuery", "");
+    const [missing, setMissing] = useState<Set<string>>(new Set());
+    const [duplicates, setDuplicates] = useState<string[]>([]);
 
-        const nextImages: Record<
-            string,
-            string
-        > = {};
+    async function locateMissing() {
+        const folder = await openDialog({ directory: true, multiple: false });
 
-        for (const photo of data) {
-            try {
-                nextImages[photo.id] =
-                    await loadImage(
-                        photo.file_path
-                    );
-            } catch (error) {
-                console.error(
-                    "Failed to load image:",
-                    photo.file_path,
-                    error
-                );
+        if (typeof folder !== "string") return;
+
+        try {
+            const count = await relinkPhotos(folder);
+
+            notify(count > 0 ? `Relinked ${count} photo${count === 1 ? "" : "s"}` : "No matching files found there");
+
+            setImages({});
+            await loadPhotos();
+        } catch (e) {
+            notify(String(e), "error");
+        }
+    }
+
+    async function removeMissing() {
+        for (const id of missing) await deletePhoto(id);
+
+        await loadPhotos();
+    }
+    const [filterTarget, setFilterTarget] = usePersisted("photoTarget", "");
+    const [filterEquipment, setFilterEquipment] = usePersisted("photoEquipment", "");
+    const [filterYear, setFilterYear] = usePersisted("photoYear", "");
+    const [sort, setSort] = usePersisted("photoSort", "newest");
+
+    const facets = useMemo(() => {
+        const uniq = (values: (string | undefined)[]) =>
+            [...new Set(values.filter((v): v is string => !!v?.trim()))].sort();
+
+        return {
+            targets: uniq(photos.map((p) => p.target_name)),
+            equipment: uniq(photos.map((p) => p.equipment)),
+            years: uniq(
+                photos.map((p) =>
+                    p.capture_date ? String(new Date(p.capture_date).getFullYear()) : undefined
+                )
+            ).reverse(),
+        };
+    }, [photos]);
+
+    const visible = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        const seconds = (p: Photo) => (p.exposure_seconds ?? 0) * (p.exposure_count ?? 1);
+        const time = (p: Photo) => (p.capture_date ? new Date(p.capture_date).getTime() : 0);
+
+        return photos
+            .filter(
+                (p) =>
+                    (!filterTarget || p.target_name === filterTarget) &&
+                    (!filterEquipment || p.equipment === filterEquipment) &&
+                    (!filterYear ||
+                        (p.capture_date && String(new Date(p.capture_date).getFullYear()) === filterYear)) &&
+                    (!q ||
+                        [p.target_name, p.notes, p.equipment, p.location_name]
+                            .filter(Boolean)
+                            .join(" ")
+                            .toLowerCase()
+                            .includes(q))
+            )
+            .sort((a, b) =>
+                sort === "oldest"
+                    ? time(a) - time(b)
+                    : sort === "target"
+                        ? (a.target_name ?? "").localeCompare(b.target_name ?? "")
+                        : sort === "integration"
+                            ? seconds(b) - seconds(a)
+                            : time(b) - time(a)
+            );
+    }, [photos, query, filterTarget, filterEquipment, filterYear, sort]);
+
+    const filtering = !!(query || filterTarget || filterEquipment || filterYear);
+
+    const [lightboxId, setLightboxId] = useState<string | null>(null);
+
+    // Versions of one session (raw, processed) share a tile; the best version leads it.
+    const tiles = useMemo<Tile[]>(() => {
+        const rank = (p: Photo) =>
+            p.stage === "processed" ? 0 : p.stage === "stacked" ? 1 : p.stage === "raw" ? 2 : 3;
+
+        const byGroup = new Map<string, Photo[]>();
+        const order: { key: string; members: Photo[] }[] = [];
+
+        for (const p of visible) {
+            if (p.group_id) {
+                let members = byGroup.get(p.group_id);
+
+                if (!members) {
+                    members = [];
+                    byGroup.set(p.group_id, members);
+                    order.push({ key: p.group_id, members });
+                }
+
+                members.push(p);
+            } else {
+                order.push({ key: p.id, members: [p] });
             }
         }
 
-        setImages(nextImages);
+        return order.map(({ key, members }) => ({
+            key,
+            members: [...members].sort((a, b) => rank(a) - rank(b)),
+            lead: [...members].sort((a, b) => rank(a) - rank(b))[0],
+        }));
+    }, [visible]);
+
+    const lightboxPhotos = useMemo(() => tiles.flatMap((t) => t.members), [tiles]);
+    const lightboxIndex = lightboxPhotos.findIndex((p) => p.id === lightboxId);
+
+    const [selectMode, setSelectMode] = useState(false);
+    const [checked, setChecked] = useState<Set<string>>(new Set());
+    const [bulkIds, setBulkIds] = useState<string[] | null>(null);
+
+    function toggleTile(tile: Tile) {
+        setChecked((current) => {
+            const next = new Set(current);
+            const all = tile.members.every((m) => next.has(m.id));
+
+            for (const m of tile.members) {
+                if (all) next.delete(m.id);
+                else next.add(m.id);
+            }
+
+            return next;
+        });
+    }
+
+    function exitSelect() {
+        setSelectMode(false);
+        setChecked(new Set());
+    }
+
+    async function refreshAfterChange() {
+        const data = await getPhotos();
+
         setPhotos(data);
+
+        if (selectedPhoto) {
+            setSelectedPhoto(data.find((p) => p.id === selectedPhoto.id) ?? null);
+        }
+    }
+
+    async function confirmBulkDelete() {
+        if (!bulkIds) return;
+
+        await deletePhotos(bulkIds);
+
+        notify(`Removed ${bulkIds.length} photo${bulkIds.length === 1 ? "" : "s"}`);
+
+        setBulkIds(null);
+        exitSelect();
+        setSelectedPhoto(null);
+
+        await loadPhotos();
+    }
+
+    async function handleGroup() {
+        if (checked.size < 2) return;
+
+        await groupPhotos([...checked]);
+
+        notify(`Grouped ${checked.size} photos as one session`);
+
+        exitSelect();
+
+        await refreshAfterChange();
+    }
+
+    async function handleUngroup(ids: string[]) {
+        await ungroupPhotos(ids);
+
+        exitSelect();
+
+        await refreshAfterChange();
+    }
+
+    async function changeStage(photo: Photo, stage: string) {
+        await setPhotoStage(photo.id, stage || null);
+
+        await refreshAfterChange();
+    }
+
+    async function loadPhotos() {
+        const data = await getPhotos();
+
+        setPhotos(data);
+
+        getMissingPhotos()
+            .then((list) => setMissing(new Set(list.map((m) => m.id))))
+            .catch(() => {});
+
+        findDuplicatePhotos().then(setDuplicates).catch(() => {});
 
         if (
             selectedPhoto &&
@@ -98,16 +312,184 @@ export function PhotosPage() {
         ) {
             setSelectedPhoto(null);
         }
+
+        // Thumbnails arrive one by one, so the grid shows up straight away.
+        await loadThumbnails(
+            data.filter((p) => !images[p.id]),
+            (id, image) =>
+                setImages((current) => ({ ...current, [id]: image }))
+        );
+    }
+
+    async function identify(list: Photo[]) {
+        let solved = 0;
+        let named = 0;
+        let lastError = "";
+
+        setLoading(true);
+
+        for (const p of list) {
+            try {
+                const result = await solvePhoto(p.id);
+
+                solved++;
+
+                if (result.target) named++;
+            } catch (e) {
+                lastError = String(e);
+            }
+        }
+
+        await loadPhotos();
+        setTargets(await getTargets());
+
+        if (selectedPhoto) {
+            const fresh = (await getPhotos()).find((p) => p.id === selectedPhoto.id);
+
+            if (fresh) setSelectedPhoto(fresh);
+        }
+
+        setLoading(false);
+
+        if (solved > 0) {
+            notify(`Identified ${solved} photo${solved === 1 ? "" : "s"}, ${named} matched to a target`);
+        } else {
+            notify(lastError || "Nothing to identify", "error");
+        }
+    }
+
+    async function afterImport(before: Photo[]) {
+        const after = await getPhotos();
+        const groups = await autoGroupNew(before, after);
+
+        if (groups > 0) {
+            notify(`Grouped new photos into ${groups} session${groups === 1 ? "" : "s"}`);
+        }
+
+        await loadPhotos();
+        setTargets(await getTargets());
+    }
+
+    function reportImport(summary: { added: number; duplicates: number } | null) {
+        if (!summary) return;
+
+        const parts = [];
+
+        if (summary.added > 0) parts.push(`Imported ${summary.added} photo${summary.added === 1 ? "" : "s"}`);
+
+        if (summary.duplicates > 0) {
+            parts.push(`skipped ${summary.duplicates} already in the library`);
+        }
+
+        notify(parts.length ? parts.join(", ") : "Nothing to import");
     }
 
     async function handleImport() {
         try {
             setLoading(true);
 
-            await importPhotos();
+            const before = photos;
+
+            const summary = await importPhotos();
+
+            await afterImport(before);
+
+            reportImport(summary);
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    const [dragging, setDragging] = useState(false);
+    const dropRef = useRef<(paths: string[]) => void>(() => {});
+
+    // Reassigned every render so the drop listener always sees current photos.
+    dropRef.current = async (paths) => {
+        const images = paths.filter(isImagePath);
+
+        if (images.length === 0) {
+            notify("Drop JPG, PNG or TIFF images", "error");
+
+            return;
+        }
+
+        try {
+            setLoading(true);
+
+            const before = photos;
+
+            const summary = await importPaths(images);
+
+            await afterImport(before);
+
+            reportImport(summary);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        let unlisten: (() => void) | undefined;
+
+        getCurrentWebview()
+            .onDragDropEvent((event) => {
+                const type = event.payload.type;
+
+                if (type === "enter" || type === "over") setDragging(true);
+                else if (type === "leave") setDragging(false);
+                else if (type === "drop") {
+                    setDragging(false);
+                    dropRef.current(event.payload.paths);
+                }
+            })
+            .then((u) => {
+                unlisten = u;
+            });
+
+        return () => unlisten?.();
+    }, []);
+
+    // Plate solving needs ASTAP, so its buttons only appear once it is set up.
+    const [astapReady, setAstapReady] = useState(false);
+
+    useEffect(() => {
+        getSetting("astap_path").then((v) => setAstapReady(!!v.trim())).catch(() => {});
+    }, []);
+
+    const [bulkEditOpen, setBulkEditOpen] = useState(false);
+
+    async function applyBulkEdit(changes: BulkChanges) {
+        setLoading(true);
+
+        try {
+            for (const id of checked) {
+                const p = photos.find((x) => x.id === id);
+
+                if (!p) continue;
+
+                await updatePhoto(
+                    id,
+                    {
+                        targetId: changes.targetId || p.target_id || null,
+                        captureDate: p.capture_date ?? "",
+                        notes: p.notes ?? "",
+                        locationName: changes.location.trim() || p.location_name || "",
+                        exposureSeconds: p.exposure_seconds ?? null,
+                        exposureCount: p.exposure_count ?? null,
+                        equipment: changes.equipment.trim() || p.equipment || "",
+                    },
+                    true
+                );
+
+                if (changes.stage) await setPhotoStage(id, changes.stage === "none" ? null : changes.stage);
+            }
+
+            notify(`Updated ${checked.size} photo${checked.size === 1 ? "" : "s"}`);
+
+            setBulkEditOpen(false);
 
             await loadPhotos();
-            setTargets(await getTargets());
+            await refreshAfterChange();
         } finally {
             setLoading(false);
         }
@@ -184,6 +566,8 @@ export function PhotosPage() {
     useEffect(() => {
         loadPhotos();
         getTargets().then(setTargets);
+        getPhotoEventTags().then(setEventTags);
+        loadEvents(false, true).then((r) => setAllEvents(r.events));
     }, []);
 
     useEffect(() => {
@@ -220,6 +604,31 @@ export function PhotosPage() {
 
     return (
         <>
+            {lightboxIndex >= 0 && (
+                <Lightbox
+                    photos={lightboxPhotos}
+                    index={lightboxIndex}
+                    onIndex={(i) => {
+                        setLightboxId(lightboxPhotos[i].id);
+                        setSelectedPhoto(lightboxPhotos[i]);
+                    }}
+                    onClose={() => setLightboxId(null)}
+                />
+            )}
+
+            {dragging && <div className="drop-overlay">Drop images to import</div>}
+
+            {bulkEditOpen && (
+                <BulkEditModal
+                    count={checked.size}
+                    targets={targets}
+                    busy={loading}
+                    onTargetCreated={(t) => setTargets((current) => [...current, t])}
+                    onApply={applyBulkEdit}
+                    onClose={() => setBulkEditOpen(false)}
+                />
+            )}
+
             <header className="header">
                 <h1>Photos</h1>
 
@@ -238,10 +647,58 @@ export function PhotosPage() {
                             ? "Importing..."
                             : "Import Photos"}
                     </button>
+
+                    {astapReady && (
+                        <button
+                            className="import-button secondary"
+                            onClick={() => identify(photos.filter((p) => p.ra_deg == null))}
+                            disabled={loading || photos.every((p) => p.ra_deg != null)}
+                        >
+                            Identify targets
+                        </button>
+                    )}
                 </div>
             </header>
 
-            <div className="photos-layout">
+            <LibraryBanners
+                duplicateCount={duplicates.length}
+                missingCount={missing.size}
+                onRemoveDuplicates={() => setBulkIds(duplicates)}
+                onLocateMissing={locateMissing}
+                onRemoveMissing={removeMissing}
+            />
+
+            <PhotoFilters
+                query={query}
+                onQuery={setQuery}
+                target={filterTarget}
+                onTarget={setFilterTarget}
+                equipment={filterEquipment}
+                onEquipment={setFilterEquipment}
+                year={filterYear}
+                onYear={setFilterYear}
+                sort={sort}
+                onSort={setSort}
+                facets={facets}
+                countText={`${filtering ? `${visible.length} of ${photos.length}` : photos.length} photos`}
+                selectMode={selectMode}
+                onToggleSelect={() => (selectMode ? exitSelect() : setSelectMode(true))}
+            />
+
+            {selectMode && (
+                <SelectionBar
+                    count={checked.size}
+                    canUngroup={[...checked].some((id) => photos.find((p) => p.id === id)?.group_id)}
+                    onSelectAll={() => setChecked(new Set(visible.map((p) => p.id)))}
+                    onClear={() => setChecked(new Set())}
+                    onEdit={() => setBulkEditOpen(true)}
+                    onGroup={handleGroup}
+                    onUngroup={() => handleUngroup([...checked])}
+                    onRemove={() => setBulkIds([...checked])}
+                />
+            )}
+
+            <div className={`photos-layout ${selectedPhoto ? "" : "photos-layout-full"}`}>
                 {/* PHOTO GRID */}
 
                 <div className="photo-library">
@@ -256,89 +713,43 @@ export function PhotosPage() {
                         </div>
                     )}
 
-                    {photos.map((photo) => (
-                        <div
-                            key={photo.id}
-                            className={`photo-library-card ${selectedPhoto?.id ===
-                                photo.id
-                                ? "selected-photo"
-                                : ""
-                                }`}
-                            onClick={() =>
-                                setSelectedPhoto(photo)
-                            }
-                        >
-                            <button
-                                className="delete-button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
+                    {photos.length > 0 && visible.length === 0 && (
+                        <div className="empty-library">
+                            <h2>No matching photos</h2>
 
-                                    setPhotoToDelete(photo);
-                                }}
-                            >
-                                ✕
-                            </button>
-
-                            <div className="photo-placeholder compact-photo">
-                                {images[photo.id] ? (
-                                    <img
-                                        className="library-image"
-                                        src={images[photo.id]}
-                                        alt={photo.target_name ?? "Astrophotography"}
-                                    />
-                                ) : (
-                                    <div
-                                        style={{
-                                            fontSize: "4rem",
-                                        }}
-                                    >
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="photo-library-content">
-                                <h3>
-                                    {photo.target_name &&
-                                        photo.target_name.trim() !==
-                                        ""
-                                        ? photo.target_name
-                                        : "Untitled Target"}
-                                </h3>
-
-                                <p className="photo-date">
-                                    {photo.capture_date
-                                        ? new Date(
-                                            photo.capture_date
-                                        ).toLocaleDateString()
-                                        : "Unknown Date"}
-                                </p>
-
-                                {photo.notes && (
-                                    <p className="photo-description">
-                                        {photo.notes}
-                                    </p>
-                                )}
-                            </div>
+                            <p>Try a different search or clear a filter.</p>
                         </div>
+                    )}
+
+                    {tiles.map((tile) => (
+                        <PhotoTile
+                            key={tile.key}
+                            tile={tile}
+                            image={images[tile.lead.id]}
+                            selected={tile.members.some((m) => m.id === selectedPhoto?.id)}
+                            checked={tile.members.every((m) => checked.has(m.id))}
+                            selectMode={selectMode}
+                            missing={missing.has(tile.lead.id)}
+                            onClick={() =>
+                                selectMode
+                                    ? toggleTile(tile)
+                                    : setSelectedPhoto(
+                                        tile.members.find((m) => m.id === selectedPhoto?.id) ?? tile.lead
+                                    )
+                            }
+                            onOpen={() => setLightboxId(tile.lead.id)}
+                            onRemove={() =>
+                                tile.members.length > 1
+                                    ? setBulkIds(tile.members.map((m) => m.id))
+                                    : setPhotoToDelete(tile.lead)
+                            }
+                        />
                     ))}
                 </div>
 
                 {/* METADATA PANEL */}
 
                 <aside className="photo-editor">
-                    {!selectedPhoto && (
-                        <div className="details-empty">
-                            <h3>
-                                No Photo Selected
-                            </h3>
-
-                            <p>
-                                Select a photo to edit
-                                metadata.
-                            </p>
-                        </div>
-                    )}
-
                     {selectedPhoto && (
                         <>
                             <div className="editor-header">
@@ -358,9 +769,9 @@ export function PhotosPage() {
                                 <div className="editor-preview">
                                     <img
                                         className="editor-image clickable-image"
-                                        title="Click to view full resolution"
+                                        title="Click to view full size"
                                         onClick={() =>
-                                            setPhotoToOpen(selectedPhoto)
+                                            setLightboxId(selectedPhoto.id)
                                         }
                                         src={images[selectedPhoto.id]}
                                         alt={selectedPhoto.target_name ?? "Astrophotography"}
@@ -368,12 +779,77 @@ export function PhotosPage() {
                                 </div>
                             )}
 
+                            <div className="group-section">
+                                <label>Version</label>
+
+                                <Dropdown
+                                    value={selectedPhoto.stage ?? ""}
+                                    onChange={(v) => changeStage(selectedPhoto, v)}
+                                    options={[
+                                        { value: "", label: "Not set" },
+                                        { value: "raw", label: "Raw" },
+                                        { value: "stacked", label: "Stacked" },
+                                        { value: "processed", label: "Processed" },
+                                    ]}
+                                />
+
+                                {selectedPhoto.group_id && (
+                                    <>
+                                        <label>Same session</label>
+
+                                        <div className="group-strip">
+                                            {photos
+                                                .filter((p) => p.group_id === selectedPhoto.group_id)
+                                                .map((m) => (
+                                                    <button
+                                                        key={m.id}
+                                                        className={`group-thumb ${m.id === selectedPhoto.id ? "active" : ""}`}
+                                                        onClick={() => setSelectedPhoto(m)}
+                                                    >
+                                                        {images[m.id] && <img src={images[m.id]} alt="" />}
+
+                                                        <span>{m.stage ? STAGE_LABELS[m.stage] : "Unlabelled"}</span>
+                                                    </button>
+                                                ))}
+                                        </div>
+
+                                        <button
+                                            className="cancel-button read-metadata-button"
+                                            onClick={() => handleUngroup([selectedPhoto.id])}
+                                        >
+                                            Remove from group
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+
                             <button
                                 className="cancel-button read-metadata-button"
                                 onClick={handleRefreshMetadata}
                             >
                                 Fill empty fields from file
                             </button>
+
+                            {astapReady && (
+                                <button
+                                    className="cancel-button read-metadata-button"
+                                    onClick={() => identify([selectedPhoto])}
+                                    disabled={loading}
+                                >
+                                    {selectedPhoto.ra_deg != null
+                                        ? "Identify again (plate solve)"
+                                        : "Identify target (plate solve)"}
+                                </button>
+                            )}
+
+                            {selectedPhoto.ra_deg != null && (
+                                <p className="muted solved-note">
+                                    Solved: RA {(selectedPhoto.ra_deg / 15).toFixed(3)}h, Dec{" "}
+                                    {selectedPhoto.dec_deg?.toFixed(2)}{"\u00b0"}
+                                    {selectedPhoto.field_deg != null &&
+                                        `, ${selectedPhoto.field_deg.toFixed(2)}\u00b0 wide`}
+                                </p>
+                            )}
 
                             <label>
                                 Target Name
@@ -496,6 +972,54 @@ export function PhotosPage() {
                                 }
                             />
 
+                            <label>
+                                Events captured
+                            </label>
+
+                            <div className="tag-list">
+                                {eventTags
+                                    .filter((t) => t.photo_id === selectedPhoto.id)
+                                    .map((t) => (
+                                        <span key={t.event_id} className="tag-chip">
+                                            {t.title}
+
+                                            <button
+                                                title="Remove tag"
+                                                onClick={async () => {
+                                                    await removePhotoEventTag(selectedPhoto.id, t.event_id);
+                                                    setEventTags(await getPhotoEventTags());
+                                                }}
+                                            >
+                                                {"\u00d7"}
+                                            </button>
+                                        </span>
+                                    ))}
+                            </div>
+
+                            <Dropdown
+                                searchable
+                                value=""
+                                placeholder="Tag an event..."
+                                options={nearbyEvents(allEvents, captureDate).map((ev) => ({
+                                    value: ev.id,
+                                    label: ev.title,
+                                    sub: ev.date.toLocaleDateString(),
+                                }))}
+                                onChange={async (id) => {
+                                    const event = allEvents.find((ev) => ev.id === id);
+
+                                    if (!event) return;
+
+                                    await addPhotoEventTag(
+                                        selectedPhoto.id,
+                                        event.id,
+                                        event.title,
+                                        event.date.toISOString()
+                                    );
+                                    setEventTags(await getPhotoEventTags());
+                                }}
+                            />
+
                             <button
                                 className="save-button"
                                 onClick={
@@ -510,90 +1034,24 @@ export function PhotosPage() {
                 </aside >
             </div >
 
-            {photoToOpen && (
-                <FullResolutionPrompt
-                    title={
-                        photoToOpen.target_name ??
-                        photoToOpen.file_path.split("/").pop() ??
-                        "This photo"
-                    }
-                    onCancel={() => setPhotoToOpen(null)}
-                    onConfirm={() => {
-                        openImageWindow(
-                            photoToOpen.file_path,
-                            photoToOpen.file_path.split("/").pop() ?? "Photo"
-                        );
+            {/* DELETE MODAL */}
 
-                        setPhotoToOpen(null);
-                    }}
+            {bulkIds && (
+                <RemoveModal
+                    title={`Remove ${bulkIds.length} photo${bulkIds.length === 1 ? "" : "s"}?`}
+                    onConfirm={confirmBulkDelete}
+                    onCancel={() => setBulkIds(null)}
                 />
             )}
 
-            {/* DELETE MODAL */}
-
-            {
-                photoToDelete && (
-                    <div
-                        className="modal-overlay"
-                        onClick={() =>
-                            setPhotoToDelete(null)
-                        }
-                    >
-                        <div
-                            className="delete-modal"
-                            onClick={(e) =>
-                                e.stopPropagation()
-                            }
-                        >
-                            <h2>
-                                Remove Photo?
-                            </h2>
-
-                            <p>
-                                <strong>
-                                    {photoToDelete.file_path
-                                        .split("/")
-                                        .pop()}
-                                </strong>
-                            </p>
-
-                            <div className="delete-warning">
-                                <strong>
-                                    Remove from Library
-                                </strong>
-
-                                <p>
-                                    The AstroTimeline
-                                    entry will be deleted.
-                                </p>
-
-                                <p>
-                                    The original image
-                                    remains on disk.
-                                </p>
-                            </div>
-
-                            <div className="modal-actions">
-                                <button
-                                    className="cancel-button"
-                                    onClick={() =>
-                                        setPhotoToDelete(null)
-                                    }
-                                >
-                                    Keep Photo
-                                </button>
-
-                                <button
-                                    className="confirm-delete-button"
-                                    onClick={confirmDelete}
-                                >
-                                    Remove from Library
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )
-            }
+            {photoToDelete && (
+                <RemoveModal
+                    title="Remove Photo?"
+                    detail={photoToDelete.file_path.split("/").pop()}
+                    onConfirm={confirmDelete}
+                    onCancel={() => setPhotoToDelete(null)}
+                />
+            )}
         </>
     );
 }

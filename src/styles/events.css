@@ -1,0 +1,87 @@
+.events-filter {
+  width: 220px;
+  margin: 0;
+}
+
+.events-error {
+  margin: 16px 40px 0;
+  color: var(--red);
+}
+
+.events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 40px 40px;
+}
+
+.event-row {
+  cursor: pointer;
+  align-items: flex-start;
+  display: flex;
+  gap: 20px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.event-row-date {
+  display: flex;
+  flex-direction: column;
+  min-width: 64px;
+  color: var(--amber);
+}
+
+.event-row-date span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.event-row-time {
+  margin-top: 4px;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.event-row-body {
+  flex: 1;
+}
+
+.event-row:hover,
+.event-row-expanded {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.event-row-details {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.event-row-body h3 {
+  margin: 0;
+}
+
+.event-row-body p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.event-row-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.event-kind {
+  color: var(--blue);
+}
+
+.settings-form {
+  max-width: 480px;
+  padding: 20px 40px 40px;
+}

@@ -1,8 +1,9 @@
 import { getPhotos } from "./photoService";
-import { loadImage } from "./imageService";
+import { loadThumbnail } from "./imageService";
 
 import { TimelineItem } from "../types/timeline";
 import { loadEvents } from "./astronomy/eventService";
+import { getPlannedSessions, isPlanDone } from "./sessionService";
 
 async function getEventItems(): Promise<TimelineItem[]> {
   try {
@@ -42,8 +43,9 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
       let image: string | undefined;
 
       try {
-        image = await loadImage(
-          photo.file_path
+        image = await loadThumbnail(
+          photo.file_path,
+          800
         );
       } catch {
         image = undefined;
@@ -68,7 +70,7 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
         timestamp,
 
         description:
-          photo.file_path,
+          photo.notes ?? undefined,
 
         image,
         filePath: photo.file_path,
@@ -76,5 +78,32 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
     })
   );
 
-  return [...items, ...events];
+  return [...items, ...events, ...(await getPlannedItems())];
+}
+
+async function getPlannedItems(): Promise<TimelineItem[]> {
+  try {
+    const [planned, photos] = await Promise.all([getPlannedSessions(), getPhotos()]);
+
+    return planned
+      .filter((p) => !isPlanDone(p, photos))
+      .map((p) => {
+        const [y, m, d] = p.night.split("-").map(Number);
+
+        return {
+          id: `planned-${p.id}`,
+          type: "event" as const,
+          title: `Planned: ${p.target_name}`,
+          timestamp: new Date(y, m - 1, d, 21, 0, 0),
+          description: p.notes || "Planned imaging session.",
+          source: "Planned session",
+          hasTime: false,
+          kind: "custom" as const,
+        };
+      });
+  } catch (error) {
+    console.error("Failed to load planned sessions:", error);
+
+    return [];
+  }
 }

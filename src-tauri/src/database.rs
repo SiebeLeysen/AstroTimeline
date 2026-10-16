@@ -159,6 +159,19 @@ pub fn initialize_database() -> Result<()> {
 
     conn.execute(
         "
+    CREATE TABLE IF NOT EXISTS photo_events (
+        photo_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        date TEXT NOT NULL,
+        PRIMARY KEY (photo_id, event_id)
+    )
+    ",
+        [],
+    )?;
+
+    conn.execute(
+        "
     CREATE TABLE IF NOT EXISTS favorite_events (
         event_id TEXT PRIMARY KEY
     )
@@ -177,6 +190,19 @@ pub fn initialize_database() -> Result<()> {
     )?;
 
     seed_default_equipment(&conn)?;
+
+    for (column, declaration) in [
+        ("ra_deg", "REAL"),
+        ("dec_deg", "REAL"),
+        ("field_deg", "REAL"),
+        ("rotation_deg", "REAL"),
+        ("group_id", "TEXT"),
+        ("stage", "TEXT"),
+    ] {
+        add_column_if_missing(&conn, "photos", column, declaration)?;
+    }
+
+    add_column_if_missing(&conn, "targets", "goal_hours", "REAL")?;
 
     Ok(())
 }

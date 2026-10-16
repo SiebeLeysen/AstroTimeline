@@ -4,6 +4,11 @@ export interface Target {
   id: string;
   name: string;
   description: string;
+  goal_hours: number;
+}
+
+export function setTargetGoal(id: string, hours: number) {
+  return invoke("set_target_goal", { id, hours });
 }
 
 export function getTargets() {

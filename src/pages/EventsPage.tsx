@@ -10,12 +10,14 @@ import {
   setEventFavorite,
 } from "../services/astronomy/eventService";
 import { VisibilityBadge } from "../components/VisibilityBadge";
+import { Dropdown } from "../components/Dropdown";
+import { getPhotoEventTags } from "../services/photoService";
 import { FavoriteStar } from "../components/FavoriteStar";
 
 const KIND_LABELS: Record<CelestialEventKind, string> = {
   eclipse: "Eclipse",
   meteor_shower: "Meteor Shower",
-  moon_phase: "Moon Phase",
+  planet: "Planet",
   season: "Season",
   custom: "Custom",
 };
@@ -36,6 +38,7 @@ export function EventsPage() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<CelestialEventKind | "all" | "favorites">("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [photoCounts, setPhotoCounts] = useState<Record<string, number>>({});
 
   const [showForm, setShowForm] = useState(false);
   const [formTitle, setFormTitle] = useState("");
@@ -51,6 +54,14 @@ export function EventsPage() {
       const result = await loadEvents(refresh);
 
       setEvents(result.events);
+
+      const counts: Record<string, number> = {};
+
+      for (const tag of await getPhotoEventTags()) {
+        counts[tag.event_id] = (counts[tag.event_id] ?? 0) + 1;
+      }
+
+      setPhotoCounts(counts);
       setError(result.error);
     } catch (e) {
       setError(String(e));
@@ -116,22 +127,19 @@ export function EventsPage() {
       </header>
 
       <div className="events-toolbar">
-        <select
-          className="metadata-input events-filter"
+        <Dropdown
+          className="events-filter"
           value={filter}
-          onChange={(e) =>
-            setFilter(e.target.value as CelestialEventKind | "all" | "favorites")
-          }
-        >
-          <option value="all">All events</option>
-          <option value="favorites">Favorites</option>
-
-          {Object.entries(KIND_LABELS).map(([kind, label]) => (
-            <option key={kind} value={kind}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => setFilter(v as CelestialEventKind | "all" | "favorites")}
+          options={[
+            { value: "all", label: "All events" },
+            { value: "favorites", label: "Favorites" },
+            ...Object.entries(KIND_LABELS).map(([kind, label]) => ({
+              value: kind,
+              label,
+            })),
+          ]}
+        />
 
         <button
           className="close-button"
@@ -286,6 +294,11 @@ export function EventsPage() {
               />
               <span className="event-kind">{KIND_LABELS[event.kind]}</span>
               <span className="muted">{event.source}</span>
+              {photoCounts[event.id] > 0 && (
+                <span className="event-captured">
+                  {photoCounts[event.id]} {photoCounts[event.id] === 1 ? "photo" : "photos"}
+                </span>
+              )}
             </div>
           </div>
         ))}

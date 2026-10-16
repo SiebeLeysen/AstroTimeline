@@ -1,17 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { notify } from "../components/toast";
+import { usePersisted } from "../hooks/usePersisted";
+
 import { getPhotos } from "../services/photoService";
-import { loadImage } from "../services/imageService";
+import { loadThumbnails } from "../services/imageService";
 import { CatalogObject, getCatalog } from "../services/planner/plannerService";
 import { TargetSheet } from "../components/TargetSheet";
+import { SkyCoverage, TonightWindow } from "../components/SkyCoverage";
+import { TargetOverview } from "../components/TargetOverview";
+import { getSettings } from "../services/astronomy/eventService";
 import {
   createTarget,
   deleteTarget,
   getTargets,
+  setTargetGoal,
   Target,
   updateTarget,
 } from "../services/targetService";
 import { formatDuration } from "../utils/format";
+import { integrationSeconds } from "../services/sessionService";
 
 import { Photo } from "../types/photo";
 
@@ -67,6 +75,11 @@ function groupTargets(photos: Photo[], targets: Target[]): TargetGroup[] {
 
   const result = [...groups.values()];
 
+  // Raw and processed versions of one session count once.
+  for (const group of result) {
+    group.totalSeconds = integrationSeconds(group.photos);
+  }
+
   for (const group of result) {
     group.photos.sort((a, b) =>
       (b.capture_date ?? "").localeCompare(a.capture_date ?? "")
@@ -87,7 +100,7 @@ export function TargetsPage() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [targetList, setTargetList] = useState<Target[]>([]);
   const [images, setImages] = useState<Record<string, string>>({});
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = usePersisted<string | null>("targetsSelected", null);
   const [error, setError] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
@@ -96,6 +109,7 @@ export function TargetsPage() {
 
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editGoal, setEditGoal] = useState("");
 
   async function loadData() {
     const [photoData, targetData] = await Promise.all([
@@ -116,19 +130,11 @@ export function TargetsPage() {
     let cancelled = false;
 
     async function loadImages() {
-      for (const photo of photos) {
-        if (images[photo.id]) continue;
-
-        try {
-          const image = await loadImage(photo.file_path);
-
-          if (cancelled) return;
-
-          setImages((current) => ({ ...current, [photo.id]: image }));
-        } catch (e) {
-          console.error("Failed to load image:", photo.file_path, e);
-        }
-      }
+      await loadThumbnails(
+        photos.filter((p) => !images[p.id]),
+        (id, image) => setImages((current) => ({ ...current, [id]: image })),
+        () => cancelled
+      );
     }
 
     loadImages();
@@ -147,6 +153,27 @@ export function TargetsPage() {
     targets.find((t) => t.key === selectedKey) ?? null;
 
   const [catalog, setCatalog] = useState<CatalogObject[]>([]);
+  const [tonight, setTonight] = useState<TonightWindow | null>(null);
+
+  // Without a saved location the visibility band is simply omitted.
+  useEffect(() => {
+    getSettings()
+      .then((s) => {
+        const lat = parseFloat(s.latitude);
+        const lon = parseFloat(s.longitude);
+
+        if (Number.isNaN(lat) || Number.isNaN(lon)) return;
+
+        const midnight = new Date();
+
+        if (midnight.getHours() >= 5) midnight.setDate(midnight.getDate() + 1);
+
+        midnight.setHours(0, 0, 0, 0);
+
+        setTonight({ lat, lon, date: midnight });
+      })
+      .catch(() => {});
+  }, []);
 
   // Needed for sky position and preview; a failed download just hides them.
   useEffect(() => {
@@ -170,11 +197,15 @@ export function TargetsPage() {
   useEffect(() => {
     setEditName(selected?.target?.name ?? "");
     setEditDescription(selected?.target?.description ?? "");
+    setEditGoal(
+      selected?.target?.goal_hours ? String(selected.target.goal_hours) : ""
+    );
   }, [selectedKey, targetList]);
 
   async function handleCreate() {
     try {
       const created = await createTarget(formName, formDescription);
+      notify("Target created");
 
       setFormName("");
       setFormDescription("");
@@ -194,6 +225,8 @@ export function TargetsPage() {
 
     try {
       await updateTarget(selected.target.id, editName, editDescription);
+      await setTargetGoal(selected.target.id, Math.max(0, parseFloat(editGoal) || 0));
+      notify("Target saved");
 
       setError(null);
 
@@ -294,6 +327,8 @@ export function TargetsPage() {
                   {target.photos.length === 1 ? "photo" : "photos"}
                   {target.totalSeconds > 0 &&
                     ` \u00b7 ${formatDuration(target.totalSeconds)}`}
+                  {target.target && target.target.goal_hours > 0 &&
+                    ` / ${target.target.goal_hours} h goal`}
                 </span>
               </div>
             </div>
@@ -306,6 +341,20 @@ export function TargetsPage() {
               <h3>No target selected</h3>
 
               <p>Select a target to see its photos.</p>
+
+              <SkyCoverage
+                catalog={catalog}
+                tonight={tonight}
+                onSelect={setSelectedKey}
+                targets={targets
+                  .filter((t) => t.target)
+                  .map((t) => ({
+                    key: t.key,
+                    name: t.name,
+                    seconds: t.totalSeconds,
+                    goalHours: t.target!.goal_hours,
+                  }))}
+              />
             </div>
           )}
 
@@ -338,6 +387,28 @@ export function TargetsPage() {
                     onChange={(e) => setEditDescription(e.target.value)}
                   />
 
+                  <label>Integration goal (hours)</label>
+                  <input
+                    className="metadata-input"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={editGoal}
+                    placeholder="None"
+                    onChange={(e) => setEditGoal(e.target.value)}
+                  />
+
+                  {selected.target.goal_hours > 0 && (
+                    <div className="goal-bar">
+                      <div
+                        className="goal-fill"
+                        style={{
+                          width: `${Math.min(100, (selected.totalSeconds / 3600 / selected.target.goal_hours) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+
                   <div className="modal-actions target-actions">
                     <button className="cancel-button" onClick={handleDelete}>
                       Delete target
@@ -356,12 +427,22 @@ export function TargetsPage() {
 
               {error && <div className="events-error">{error}</div>}
 
-              <p className="muted">
-                {selected.photos.length}{" "}
-                {selected.photos.length === 1 ? "photo" : "photos"}
-                {selected.totalSeconds > 0 &&
-                  ` \u00b7 ${formatDuration(selected.totalSeconds)} total integration`}
-              </p>
+              {selected.target ? (
+                <TargetOverview
+                  name={selected.target.name}
+                  photos={selected.photos}
+                  goalHours={selected.target.goal_hours}
+                  object={selectedObject}
+                  tonight={tonight}
+                />
+              ) : (
+                <p className="muted">
+                  {selected.photos.length}{" "}
+                  {selected.photos.length === 1 ? "photo" : "photos"}
+                  {selected.totalSeconds > 0 &&
+                    ` \u00b7 ${formatDuration(selected.totalSeconds)} total integration`}
+                </p>
+              )}
 
               <div className="targets-photos">
                 {selected.photos.length === 0 && (

@@ -1,0 +1,186 @@
+/* --------------------
+   DELETE MODAL
+-------------------- */
+
+.delete-button {
+  position: absolute;
+
+  top: 12px;
+  right: 12px;
+
+  width: 34px;
+  height: 34px;
+
+  border: none;
+
+  border-radius: 12px;
+
+  background: rgba(15, 23, 42, 0.85);
+
+  backdrop-filter: blur(10px);
+
+  color: white;
+
+  cursor: pointer;
+
+  opacity: 0;
+
+  transform: scale(0.9);
+
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease,
+    background 0.2s ease;
+
+  z-index: 20;
+}
+
+.photo-library-card:hover .delete-button {
+  opacity: 1;
+
+  transform: scale(1);
+}
+
+.delete-button:hover {
+  background: rgba(220, 38, 38, 0.95);
+}
+
+.modal-overlay {
+  position: fixed;
+
+  inset: 0;
+
+  background: rgba(0, 0, 0, 0.65);
+
+  backdrop-filter: blur(10px);
+
+  display: flex;
+
+  justify-content: center;
+  align-items: center;
+
+  z-index: 9999;
+}
+
+.delete-modal {
+  width: 420px;
+
+  max-width: 90vw;
+
+  background: rgba(17, 24, 39, 0.97);
+
+  border: 1px solid rgba(255,
+      255,
+      255,
+      0.06);
+
+  border-radius: 20px;
+
+  padding: 28px;
+
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.45);
+
+  animation: modal-enter 0.18s ease-out;
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform:
+      translateY(12px) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform:
+      translateY(0) scale(1);
+  }
+}
+
+.delete-warning {
+  margin: 18px 0;
+
+  padding: 14px;
+
+  border-radius: 14px;
+
+  background:
+    rgba(255, 255, 255, 0.04);
+}
+
+.modal-actions {
+  display: flex;
+
+  justify-content: flex-end;
+
+  gap: 12px;
+
+  margin-top: 28px;
+}
+
+.cancel-button {
+  border: none;
+
+  background: rgba(255, 255, 255, 0.06);
+
+  color: rgba(255, 255, 255, 0.9);
+
+  padding: 12px 18px;
+
+  border-radius: 12px;
+
+  font-size: 0.95rem;
+
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition: all 0.2s ease;
+}
+
+.cancel-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.confirm-delete-button {
+  border: none;
+
+  background: linear-gradient(135deg,
+      #ef4444,
+      #dc2626);
+
+  color: white;
+
+  padding: 12px 18px;
+
+  border-radius: 12px;
+
+  font-size: 0.95rem;
+
+  font-weight: 600;
+
+  cursor: pointer;
+
+  transition: all 0.2s ease;
+
+  box-shadow:
+    0 8px 25px rgba(239,
+      68,
+      68,
+      0.3);
+}
+
+.confirm-delete-button:hover {
+  transform: translateY(-1px);
+
+  box-shadow:
+    0 12px 30px rgba(239,
+      68,
+      68,
+      0.45);
+}
+
+.confirm-delete-button:active {
+  transform: translateY(0);
+}

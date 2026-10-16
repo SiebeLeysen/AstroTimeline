@@ -5,6 +5,7 @@ import {
   WeatherForecast,
   WeatherHour,
 } from "./plannerService";
+import { SOLAR_KINDS, SOLAR_NAMES } from "./solarSystem";
 
 const STEP_MS = 30 * 60 * 1000;
 const RAD = Math.PI / 180;
@@ -417,7 +418,8 @@ export function rankTargets(
       0.6 * clamp((hoursHigh / 5) * 100) + 0.4 * clamp(((maxAltitude - 30) / 45) * 100);
 
     const ratio = object.major_arcmin / fovLong;
-    const frameScore = framingScore(ratio);
+    const solar = SOLAR_KINDS.includes(object.kind) && SOLAR_NAMES.has(object.name);
+    const frameScore = solar && object.kind === "Planet" ? 70 : framingScore(ratio);
 
     const minor = object.minor_arcmin || object.major_arcmin;
 
@@ -427,8 +429,11 @@ export function rankTargets(
         ? object.magnitude + 2.5 * Math.log10(object.major_arcmin * minor)
         : null;
 
-    const brightnessScore =
-      surfaceBrightness != null ? clamp(((15.5 - surfaceBrightness) / 4) * 100) : 40;
+    const brightnessScore = solar
+      ? 100
+      : surfaceBrightness != null
+        ? clamp(((15.5 - surfaceBrightness) / 4) * 100)
+        : 40;
 
     const moon = moons[bestIndex];
 
@@ -440,7 +445,7 @@ export function rankTargets(
     );
 
     const moonPenalty =
-      moon.altitude > 0
+      moon.altitude > 0 && object.name !== "Moon"
         ? moon.illumination *
           clamp(moon.altitude / 20, 0, 1) *
           Math.max(0, 1 - separation / 90)
@@ -457,7 +462,7 @@ export function rankTargets(
     const reasons = [
       `Peaks at ${Math.round(maxAltitude)}\u00b0 around ${bestTime.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`,
       `Above 30\u00b0 for ${hoursHigh.toFixed(1)} h`,
-      `${framingLabel(ratio)} (${Math.round(ratio * 100)}% of the long side)`,
+      `${solar && object.kind === "Planet" ? "Planet, best with a long focal length or barlow" : framingLabel(ratio)} (${Math.round(ratio * 100)}% of the long side)`,
     ];
 
     reasons.push(

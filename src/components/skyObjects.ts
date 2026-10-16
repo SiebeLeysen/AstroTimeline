@@ -194,7 +194,8 @@ export function renderNebula(rnd: Rng, size: number, palette: string[]) {
   return canvas;
 }
 
-// Spirals get a random arm count, winding and wobble; some galaxies are smooth ellipticals.
+// Rendered per pixel: a bright bulge, an exponential disc and soft, clumpy arms, with no
+// individual dots to give it away. Some galaxies are smooth ellipticals instead.
 export function renderGalaxy(rnd: Rng, radius: number) {
   const size = Math.ceil(radius * 2.6);
   const canvas = newCanvas(size, size);
@@ -204,59 +205,83 @@ export function renderGalaxy(rnd: Rng, radius: number) {
 
   const c = size / 2;
   const noise = makeNoise(rnd);
+  const offset = rnd() * 100;
 
-  ctx.globalCompositeOperation = "lighter";
+  const elliptical = rnd() < 0.22;
+  const arms = 2 + Math.floor(rnd() * 2);
+  const winding = 1.6 + rnd() * 1.6;
+  const direction = rnd() < 0.5 ? -1 : 1;
+  const armStrength = 0.5 + rnd() * 0.4;
+  const bulgeSize = elliptical ? 0.34 : 0.13 + rnd() * 0.07;
 
-  glow(ctx, c, c, radius, "150,170,255", 0.14);
+  const image = ctx.createImageData(size, size);
 
-  if (rnd() < 0.25) {
-    // Elliptical: a smooth warm cloud of stars.
-    for (let i = 0; i < 2200; i++) {
-      const x = c + gaussian(rnd) * radius * 0.34;
-      const y = c + gaussian(rnd) * radius * 0.34;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      const x = (px - c) / radius;
+      const y = (py - c) / radius;
+      const r = Math.hypot(x, y);
 
-      ctx.fillStyle = `rgba(255,225,190,${0.12 + rnd() * 0.35})`;
-      ctx.beginPath();
-      ctx.arc(x, y, 0.4 + rnd() * 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else {
-    const arms = 4 + Math.floor(rnd() * 3);
-    const winding = 3.0 + rnd() * 3;
-    const direction = rnd() < 0.5 ? -1 : 1;
+      if (r > 1.3) continue;
 
-    for (let arm = 0; arm < arms; arm++) {
-      const offset = (arm * 2 * Math.PI) / arms + (rnd() - 0.5) * 0.5;
-      const pitch = 0.85 + rnd() * 0.35;
-      const seed = rnd() * 50;
+      const theta = Math.atan2(y, x);
 
-      for (let i = 0; i < 520; i++) {
-        const t = Math.pow(rnd(), 0.8);
+      const bulge = Math.exp(-Math.pow(r / bulgeSize, 1.25));
+      const disc = elliptical ? 0 : Math.exp(-r * 3.4);
 
-        // Low-frequency noise bends each arm differently along its length.
-        const wobble = noise(t * 2.6 + seed, arm * 3.1) * 0.9;
-        const theta = offset + direction * (t * winding * pitch + wobble);
-        const r = radius * (0.07 + 0.93 * t);
-        const scatter = radius * (0.03 + 0.07 * t);
+      // Logarithmic spiral, bent by low-frequency noise so no two arms match.
+      const bend = noise(r * 2.2 + offset, theta * 0.8) * 1.1;
+      const phase = arms * (theta + direction * (winding * Math.log(Math.max(r, 0.03)) + bend));
+      const arm = Math.pow(0.5 + 0.5 * Math.cos(phase), 1.8);
 
-        const x = c + Math.cos(theta) * r + gaussian(rnd) * scatter;
-        const y = c + Math.sin(theta) * r + gaussian(rnd) * scatter;
+      const clump = clamp01(noise(x * 11 + offset, y * 11 - offset) * 0.7 + 0.55);
 
-        const pink = t > 0.25 && rnd() < 0.06;
+      const armWeight = elliptical ? 0 : armStrength * arm * smoothstep(0.1, 0.4, r);
+      const density = (disc * (0.3 + armWeight) * (0.65 + 0.7 * clump) + bulge * 1.1) *
+        (1 - smoothstep(0.8, 1.25, r));
 
-        ctx.fillStyle = pink
-          ? `rgba(255,150,190,${0.65 * (1 - t * 0.5)})`
-          : `rgba(${Math.round(lerp(255, 185, t))},${Math.round(lerp(230, 205, t))},${Math.round(lerp(190, 255, t))},${0.55 * (1 - t * 0.55)})`;
+      const alpha = clamp01(density * 0.95);
 
-        ctx.beginPath();
-        ctx.arc(x, y, 0.5 + rnd() * 1.0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      if (alpha <= 0.004) continue;
+
+      const outer = smoothstep(0.05, 0.6, r);
+      // Young blue stars in the arms, old yellow ones in the bulge.
+      let red = lerp(255, 165, outer);
+      let green = lerp(228, 195, outer);
+      let blue = lerp(190, 255, outer);
+
+      // A few pink star-forming knots on the arms.
+      const knot = clump > 0.82 && arm > 0.5 && r > 0.3 ? 0.55 : 0;
+
+      red = lerp(red, 255, knot);
+      green = lerp(green, 150, knot);
+      blue = lerp(blue, 190, knot);
+
+      const i = (py * size + px) * 4;
+
+      image.data[i] = red;
+      image.data[i + 1] = green;
+      image.data[i + 2] = blue;
+      image.data[i + 3] = alpha * 255;
     }
   }
 
-  glow(ctx, c, c, radius * 0.5, "255,215,170", 0.2);
-  glow(ctx, c, c, radius * 0.16, "255,245,225", 0.75);
+  ctx.putImageData(image, 0, 0);
+
+  // A few foreground stars scattered over the disc.
+  ctx.globalCompositeOperation = "lighter";
+
+  for (let i = 0; i < 28; i++) {
+    const x = c + gaussian(rnd) * radius * 0.35;
+    const y = c + gaussian(rnd) * radius * 0.35;
+
+    ctx.fillStyle = `rgba(255,255,255,${0.35 + rnd() * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 0.4 + rnd() * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  glow(ctx, c, c, radius * 0.1, "255,246,230", 0.55);
 
   return canvas;
 }

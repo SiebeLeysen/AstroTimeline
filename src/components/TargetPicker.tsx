@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { notify } from "./toast";
+
 import { createTarget, Target } from "../services/targetService";
 
 interface Props {
@@ -52,6 +54,7 @@ export function TargetPicker({ targets, value, onChange, onCreated }: Props) {
   async function handleCreate() {
     try {
       const created = await createTarget(trimmed, "");
+      notify("Target created");
 
       onCreated(created);
       choose(created.id);

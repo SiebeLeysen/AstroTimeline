@@ -1,26 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import "./App.css";
 
 import Starfield from "./components/Starfield";
+import { Toaster } from "./components/toast";
+import { Destination, SearchPalette } from "./components/SearchPalette";
+import { setPersisted } from "./hooks/usePersisted";
 
 import { TimelinePage } from "./pages/TimelinePage";
-import { PhotosPage } from "./pages/PhotosPage";
-import { TargetsPage } from "./pages/TargetsPage";
+import { LibraryPage } from "./pages/LibraryPage";
 import { PlannerPage } from "./pages/PlannerPage";
 import { EventsPage } from "./pages/EventsPage";
-import { LocationsPage } from "./pages/LocationsPage";
 import { EquipmentPage } from "./pages/EquipmentPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 import { TimelineItem } from "./types/timeline";
-import { VisibilityBadge } from "./components/VisibilityBadge";
-import { FavoriteStar } from "./components/FavoriteStar";
-import { FullResolutionPrompt } from "./components/FullResolutionPrompt";
 import { openImageWindow } from "./services/imageService";
 import {
   deleteCustomEvent,
-  formatEventTime,
   setEventFavorite,
 } from "./services/astronomy/eventService";
 
@@ -28,9 +25,8 @@ import {
 type Page =
   | "timeline"
   | "planner"
-  | "photos"
-  | "targets"  | "events"
-  | "locations"
+  | "library"
+  | "events"
   | "equipment"
   | "settings";
 
@@ -44,8 +40,41 @@ function App() {
   const [timelineVersion, setTimelineVersion] =
     useState(0);
 
-  const [promptOpen, setPromptOpen] =
-    useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  // Changing the key remounts the library so it reads the state set by a search result.
+  const [libraryKey, setLibraryKey] = useState(0);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+    }
+
+    window.addEventListener("keydown", onKey);
+
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function navigate(d: Destination) {
+    if (d.page === "library") {
+      if (d.tab) setPersisted("libraryTab", d.tab);
+
+      if ("targetId" in d) setPersisted("targetsSelected", d.targetId);
+
+      if ("query" in d) {
+        setPersisted("photoQuery", d.query);
+        setPersisted("photoTarget", "");
+        setPersisted("photoEquipment", "");
+        setPersisted("photoYear", "");
+      }
+
+      setLibraryKey((k) => k + 1);
+    }
+
+    setActivePage(d.page as Page);
+  }
 
   async function toggleSelectedFavorite() {
     if (!selectedItem) return;
@@ -73,6 +102,12 @@ function App() {
 
       <div className="titlebar-drag" data-tauri-drag-region />
 
+      <Toaster />
+
+      {searchOpen && (
+        <SearchPalette onClose={() => setSearchOpen(false)} onNavigate={navigate} />
+      )}
+
       <div className="app-shell">
         {/* SIDEBAR */}
         <aside className="sidebar">
@@ -81,6 +116,10 @@ function App() {
           </div>
 
           <nav>
+            <button className="nav-item nav-search" onClick={() => setSearchOpen(true)}>
+              Search
+              <kbd>{"\u2318K"}</kbd>
+            </button>
             <button
               className={`nav-item ${activePage === "timeline"
                   ? "active"
@@ -106,27 +145,10 @@ function App() {
             </button>
 
             <button
-              className={`nav-item ${activePage === "photos"
-                  ? "active"
-                  : ""
-                }`}
-              onClick={() =>
-                setActivePage("photos")
-              }
+              className={`nav-item ${activePage === "library" ? "active" : ""}`}
+              onClick={() => setActivePage("library")}
             >
-              Photos
-            </button>
-
-            <button
-              className={`nav-item ${activePage === "targets"
-                  ? "active"
-                  : ""
-                }`}
-              onClick={() =>
-                setActivePage("targets")
-              }
-            >
-              Targets
+              Library
             </button>
 
             <button
@@ -140,18 +162,6 @@ function App() {
             >
               Events
             </button>
-
-            {/* <button
-              className={`nav-item ${activePage === "locations"
-                  ? "active"
-                  : ""
-                }`}
-              onClick={() =>
-                setActivePage("locations")
-              }
-            >
-              Locations
-            </button> */}
 
             <button
               className={`nav-item ${activePage === "equipment"
@@ -186,15 +196,17 @@ function App() {
               selectedItem={selectedItem}
               setSelectedItem={setSelectedItem}
               version={timelineVersion}
+              onToggleFavorite={toggleSelectedFavorite}
+              onDeleteEvent={deleteSelectedEvent}
+              onOpenImage={() =>
+                selectedItem?.filePath &&
+                openImageWindow(selectedItem.filePath, selectedItem.title)
+              }
             />
           )}
 
-          {activePage === "photos" && (
-            <PhotosPage />
-          )}
-
-          {activePage === "targets" && (
-            <TargetsPage />
+          {activePage === "library" && (
+            <LibraryPage key={libraryKey} />
           )}
 
           {activePage === "planner" && (
@@ -205,10 +217,6 @@ function App() {
             <EventsPage />
           )}
 
-          {activePage === "locations" && (
-            <LocationsPage />
-          )}
-
           {activePage === "equipment" && (
             <EquipmentPage />
           )}
@@ -217,154 +225,6 @@ function App() {
             <SettingsPage />
           )}
         </main>
-
-        {/* DETAILS PANEL */}
-        {activePage === "timeline" && selectedItem && (
-          <aside className="details-panel">
-            <div className="details-header">
-              <h2>Observatory Details</h2>
-
-              {selectedItem.type === "event" && (
-                <FavoriteStar
-                  active={!!selectedItem.favorite}
-                  onToggle={toggleSelectedFavorite}
-                />
-              )}
-
-              {selectedItem && (
-                <button
-                  className="close-button"
-                  onClick={() =>
-                    setSelectedItem(null)
-                  }
-                >
-                  Close
-                </button>
-              )}
-            </div>
-
-            <div className="details-content">
-              {!selectedItem && (
-                <div className="details-empty">
-                  <div className="details-icon">
-                    🔭
-                  </div>
-
-                  <h3>No Selection</h3>
-
-                  <p>
-                    Select a photo or celestial
-                    event from the timeline to
-                    inspect its details.
-                  </p>
-                </div>
-              )}
-
-              {selectedItem && (
-                <>
-                  {selectedItem.image && (
-                    <img
-                      src={selectedItem.image}
-                      alt={selectedItem.title}
-                      className="details-image clickable-image"
-                      title="Click to view full resolution"
-                      onClick={() =>
-                        selectedItem.filePath && setPromptOpen(true)
-                      }
-                    />
-                  )}
-
-                  <div className="details-title">
-                    {selectedItem.title}
-                  </div>
-
-                  <div className="details-type">
-                    {selectedItem.type === "photo"
-                      ? "Photograph"
-                      : "Astronomical Event"}
-                  </div>
-
-                  <div className="details-section">
-                    <div className="stat-row">
-                      <span>Date</span>
-
-                      <span>
-                        {selectedItem.timestamp.toLocaleDateString()}
-                      </span>
-                    </div>
-
-                    <div className="stat-row">
-                      <span>Category</span>
-
-                      <span>
-                        {selectedItem.type}
-                      </span>
-                    </div>
-
-                    {selectedItem.hasTime && (
-                      <div className="stat-row">
-                        <span>Peak</span>
-
-                        <span>
-                          {formatEventTime(selectedItem.timestamp)}
-                        </span>
-                      </div>
-                    )}
-
-                    {selectedItem.source && (
-                      <div className="stat-row">
-                        <span>Source</span>
-
-                        <span>{selectedItem.source}</span>
-                      </div>
-                    )}
-
-                    {selectedItem.type === "event" && (
-                      <VisibilityBadge
-                        visible={selectedItem.visible}
-                        note={selectedItem.visibilityNote}
-                      />
-                    )}
-                  </div>
-
-                  {selectedItem.description && (
-                    <div className="details-section">
-                      <h4>Description</h4>
-
-                      <p>
-                        {selectedItem.description}
-                      </p>
-                    </div>
-                  )}
-
-                  {selectedItem.custom && (
-                    <button
-                      className="cancel-button"
-                      onClick={deleteSelectedEvent}
-                    >
-                      Delete event
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </aside>
-        )}
-
-        {promptOpen && selectedItem?.filePath && (
-          <FullResolutionPrompt
-            title={selectedItem.title}
-            onCancel={() => setPromptOpen(false)}
-            onConfirm={() => {
-              openImageWindow(
-                selectedItem.filePath!,
-                selectedItem.title
-              );
-
-              setPromptOpen(false);
-            }}
-          />
-        )}
       </div>
     </>
   );

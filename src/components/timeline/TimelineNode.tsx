@@ -12,8 +12,12 @@ interface Props {
   connectorLength: number;
   selected: boolean;
   leaving?: boolean;
+  compact?: boolean;
+  dense?: boolean;
   onClick: () => void;
 }
+
+export const COMPACT_WIDTH = 150;
 
 export function TimelineNode({
   item,
@@ -22,6 +26,8 @@ export function TimelineNode({
   connectorLength,
   selected,
   leaving,
+  compact,
+  dense,
   onClick,
 }: Props) {
   const connector = (
@@ -36,10 +42,24 @@ export function TimelineNode({
 
   const isEvent = item.type === "event";
 
+  // Future events only show a name; the details panel has the rest.
+  const compactCard = (
+    <div
+      onClick={onClick}
+      className={`node-card node-card-compact event-card ${selected ? "node-card-selected" : ""}`}
+    >
+      <div className="timeline-card-title">
+        {item.favorite && <span className="card-star">{"\u2605"} </span>}
+
+        {item.title}
+      </div>
+    </div>
+  );
+
   const card = (
     <div
       onClick={onClick}
-      className={`node-card ${isEvent
+      className={`node-card ${dense ? "node-card-dense" : ""} ${isEvent
         ? "event-card"
         : "photo-card"
         } ${selected
@@ -92,7 +112,12 @@ export function TimelineNode({
   return (
     <div
       className={`timeline-node timeline-node-${lane} timeline-node-${item.type} ${leaving ? "timeline-node-leaving" : ""}`}
-      style={{ left: `calc(${left}px - var(--card-w) / 2)` }}
+      style={{
+        left: compact
+          ? `calc(${left}px - ${COMPACT_WIDTH / 2}px)`
+          : `calc(${left}px - var(--card-w) / 2)`,
+        width: compact ? COMPACT_WIDTH : undefined,
+      }}
     >
       {connector}
 
@@ -107,7 +132,7 @@ export function TimelineNode({
               : `translateY(${connectorLength}px)`,
         }}
       >
-        {card}
+        {compact ? compactCard : card}
       </div>
     </div>
   );

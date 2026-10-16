@@ -15,8 +15,73 @@ fn target_from_path(file_path: &str) -> Option<String> {
         .and_then(filename_parser::extract_target)
 }
 
-pub fn insert_photo(file_path: String) -> Result<()> {
+// Same path, or the same file name and size already in the library (a copy from another folder).
+fn is_duplicate(conn: &Connection, file_path: &str) -> Result<bool> {
+    let same_path: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM photos WHERE file_path = ?1",
+        [file_path],
+        |row| row.get(0),
+    )?;
+
+    if same_path > 0 {
+        return Ok(true);
+    }
+
+    let Some(key) = file_key(file_path) else {
+        return Ok(false);
+    };
+
+    let mut stmt = conn.prepare("SELECT file_path FROM photos")?;
+    let existing = stmt.query_map([], |row| row.get::<_, String>(0))?;
+
+    for path in existing.flatten() {
+        if file_key(&path).as_ref() == Some(&key) {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+fn file_key(path: &str) -> Option<(String, u64)> {
+    let name = Path::new(path).file_name()?.to_str()?.to_lowercase();
+    let size = std::fs::metadata(path).ok()?.len();
+
+    Some((name, size))
+}
+
+// Ids of later copies of photos already in the library; the earliest import is kept.
+pub fn find_duplicates() -> Result<Vec<String>> {
     let conn = Connection::open(database_path())?;
+
+    let mut stmt =
+        conn.prepare("SELECT id, file_path FROM photos ORDER BY imported_at, id")?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .flatten()
+        .collect();
+
+    let mut seen = std::collections::HashSet::new();
+    let mut extras = Vec::new();
+
+    for (id, path) in rows {
+        let key = file_key(&path).map(|(n, s)| format!("{n}:{s}")).unwrap_or(path);
+
+        if !seen.insert(key) {
+            extras.push(id);
+        }
+    }
+
+    Ok(extras)
+}
+
+// Returns false when the photo is already in the library.
+pub fn insert_photo(file_path: String) -> Result<bool> {
+    let conn = Connection::open(database_path())?;
+
+    if is_duplicate(&conn, &file_path)? {
+        return Ok(false);
+    }
 
     let exif = exif_service::read(&file_path);
     let target = target_from_path(&file_path);
@@ -61,7 +126,7 @@ pub fn insert_photo(file_path: String) -> Result<()> {
         ],
     )?;
 
-    Ok(())
+    Ok(true)
 }
 
 // Fills only fields that are still empty, so manual edits are kept.
@@ -142,7 +207,13 @@ pub fn get_photos() -> Result<Vec<Photo>> {
             exposure_seconds,
             exposure_count,
             equipment,
-            target_id
+            target_id,
+            ra_deg,
+            dec_deg,
+            field_deg,
+            rotation_deg,
+            group_id,
+            stage
         FROM photos
         ",
     )?;
@@ -174,12 +245,98 @@ pub fn get_photos() -> Result<Vec<Photo>> {
             equipment: row.get(14)?,
 
             target_id: row.get(15)?,
+
+            ra_deg: row.get(16)?,
+            dec_deg: row.get(17)?,
+            field_deg: row.get(18)?,
+            rotation_deg: row.get(19)?,
+            group_id: row.get(20)?,
+            stage: row.get(21)?,
         })
     })?;
 
     let photos = rows.filter_map(Result::ok).collect();
 
     Ok(photos)
+}
+
+pub fn delete_photos(ids: Vec<String>) -> Result<()> {
+    let mut conn = Connection::open(database_path())?;
+    let tx = conn.transaction()?;
+
+    for id in ids {
+        tx.execute("DELETE FROM photos WHERE id = ?1", [id])?;
+    }
+
+    tx.commit()
+}
+
+// Photos already in a group pull the others into it, so groups can be merged.
+pub fn group_photos(ids: Vec<String>) -> Result<String> {
+    let mut conn = Connection::open(database_path())?;
+    let tx = conn.transaction()?;
+
+    let mut group = None;
+
+    for id in &ids {
+        let existing: Option<String> = tx.query_row(
+            "SELECT group_id FROM photos WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+
+        if let Some(g) = existing.filter(|g| !g.is_empty()) {
+            group = Some(g);
+            break;
+        }
+    }
+
+    let group = group.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+
+    for id in &ids {
+        let old: Option<String> = tx.query_row(
+            "SELECT group_id FROM photos WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?;
+
+        if let Some(old) = old.filter(|o| !o.is_empty() && *o != group) {
+            tx.execute("UPDATE photos SET group_id = ?1 WHERE group_id = ?2", [&group, &old])?;
+        }
+
+        tx.execute("UPDATE photos SET group_id = ?1 WHERE id = ?2", [&group, id])?;
+    }
+
+    tx.commit()?;
+
+    Ok(group)
+}
+
+pub fn ungroup_photos(ids: Vec<String>) -> Result<()> {
+    let mut conn = Connection::open(database_path())?;
+    let tx = conn.transaction()?;
+
+    for id in ids {
+        tx.execute("UPDATE photos SET group_id = NULL WHERE id = ?1", [id])?;
+    }
+
+    // A group of one is not a group.
+    tx.execute(
+        "UPDATE photos SET group_id = NULL WHERE group_id IN (
+            SELECT group_id FROM photos WHERE group_id IS NOT NULL GROUP BY group_id HAVING COUNT(*) < 2
+        )",
+        [],
+    )?;
+
+    tx.commit()
+}
+
+pub fn set_stage(id: String, stage: Option<String>) -> Result<()> {
+    let conn = Connection::open(database_path())?;
+
+    conn.execute("UPDATE photos SET stage = ?1 WHERE id = ?2", rusqlite::params![stage, id])?;
+
+    Ok(())
 }
 
 pub fn delete_photo(id: String) -> Result<()> {

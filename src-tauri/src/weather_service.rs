@@ -52,7 +52,7 @@ pub async fn fetch_weather(latitude: f64, longitude: f64) -> Result<WeatherForec
             ("timezone", "auto".to_string()),
             ("timeformat", "unixtime".to_string()),
             ("wind_speed_unit", "ms".to_string()),
-            ("forecast_days", "3".to_string()),
+            ("forecast_days", "7".to_string()),
         ])
         .send()
         .await

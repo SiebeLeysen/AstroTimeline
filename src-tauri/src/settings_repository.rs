@@ -54,6 +54,18 @@ fn set(conn: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn get_value(key: &str) -> Result<String> {
+    let conn = Connection::open(database_path())?;
+
+    get(&conn, key)
+}
+
+pub fn set_value(key: &str, value: &str) -> Result<()> {
+    let conn = Connection::open(database_path())?;
+
+    set(&conn, key, value.trim())
+}
+
 pub fn load() -> Result<Settings> {
     let conn = Connection::open(database_path())?;
 

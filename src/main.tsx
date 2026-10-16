@@ -15,7 +15,10 @@ function decodeHexPath(hex: string) {
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     {viewerParam ? (
-      <ImageViewer path={decodeHexPath(viewerParam)} />
+      <ImageViewer
+        path={decodeHexPath(viewerParam)}
+        title={decodeHexPath(new URLSearchParams(window.location.search).get("title") ?? "")}
+      />
     ) : (
       <App />
     )}
