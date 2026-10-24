@@ -12,6 +12,7 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { PlannerPage } from "./pages/PlannerPage";
 import { EventsPage } from "./pages/EventsPage";
 import { EquipmentPage } from "./pages/EquipmentPage";
+import { useFeatures } from "./hooks/useFeatures";
 import { SettingsPage } from "./pages/SettingsPage";
 
 import { TimelineItem } from "./types/timeline";
@@ -31,6 +32,7 @@ type Page =
   | "settings";
 
 function App() {
+  const features = useFeatures();
   const [activePage, setActivePage] =
     useState<Page>("timeline");
 
@@ -132,6 +134,7 @@ function App() {
               Timeline
             </button>
 
+            {features.planner && (
             <button
               className={`nav-item ${activePage === "planner"
                   ? "active"
@@ -143,6 +146,7 @@ function App() {
             >
               Planner
             </button>
+            )}
 
             <button
               className={`nav-item ${activePage === "library" ? "active" : ""}`}
@@ -151,6 +155,7 @@ function App() {
               Library
             </button>
 
+            {features.events && (
             <button
               className={`nav-item ${activePage === "events"
                   ? "active"
@@ -162,7 +167,9 @@ function App() {
             >
               Events
             </button>
+            )}
 
+            {features.equipment && (
             <button
               className={`nav-item ${activePage === "equipment"
                   ? "active"
@@ -174,6 +181,7 @@ function App() {
             >
               Equipment
             </button>
+            )}
 
             <button
               className={`nav-item ${activePage === "settings"
@@ -209,15 +217,15 @@ function App() {
             <LibraryPage key={libraryKey} />
           )}
 
-          {activePage === "planner" && (
+          {features.planner && activePage === "planner" && (
             <PlannerPage />
           )}
 
-          {activePage === "events" && (
+          {features.events && activePage === "events" && (
             <EventsPage />
           )}
 
-          {activePage === "equipment" && (
+          {features.equipment && activePage === "equipment" && (
             <EquipmentPage />
           )}
 

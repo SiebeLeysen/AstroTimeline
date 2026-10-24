@@ -17,7 +17,7 @@ export function LibraryPage() {
   const [tab, setTab] = usePersisted<LibraryTab>("libraryTab", "photos");
 
   return (
-    <div>
+    <div className="library-page">
       <div className="library-tabs">
         {TABS.map((t) => (
           <button

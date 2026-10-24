@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DatePicker } from "../components/DatePicker";
 
 import {
   CelestialEvent,
@@ -169,12 +170,7 @@ export function EventsPage() {
           <div className="metadata-row">
             <div>
               <label>Date</label>
-              <input
-                type="date"
-                className="metadata-input"
-                value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
-              />
+              <DatePicker value={formDate} onChange={setFormDate} />
             </div>
 
             <div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { usePanZoom } from "../hooks/usePanZoom";
 import { loadImage } from "../services/imageService";
 
 interface Props {
@@ -13,8 +14,8 @@ export function ImageViewer({ path, title }: Props) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-  // null means fit to the window; otherwise a multiple of the real pixel size.
-  const [zoom, setZoom] = useState<number | null>(null);
+  const pan = usePanZoom(natural);
+  const { zoom } = pan;
 
   const fileName = path.split(/[\\/]/).pop() ?? path;
 
@@ -26,8 +27,7 @@ export function ImageViewer({ path, title }: Props) {
       .catch((e) => setError(String(e)));
   }, [path, title, fileName]);
 
-  const zoomBy = (factor: number) =>
-    setZoom((z) => Math.min(Math.max((z ?? 1) * factor, 0.1), 8));
+  const zoomBy = (factor: number) => pan.zoomAt(factor);
 
   return (
     <div className="viewer-shell">
@@ -46,23 +46,27 @@ export function ImageViewer({ path, title }: Props) {
             {"\u2212"}
           </button>
 
-          <span className="viewer-zoom">{zoom ? `${Math.round(zoom * 100)}%` : "Fit"}</span>
+          <span className="viewer-zoom">{zoom ? `${Math.round(pan.scale * 100)}%` : "Fit"}</span>
 
           <button onClick={() => zoomBy(STEP)} title="Zoom in">
             +
           </button>
 
-          <button className={zoom === null ? "active" : ""} onClick={() => setZoom(null)}>
+          <button className={zoom === null ? "active" : ""} onClick={pan.reset}>
             Fit
           </button>
 
-          <button className={zoom === 1 ? "active" : ""} onClick={() => setZoom(1)}>
+          <button className={zoom === 1 ? "active" : ""} onClick={pan.actualSize}>
             100%
           </button>
         </div>
       </header>
 
-      <main className="viewer-stage">
+      <main
+        ref={pan.stageRef}
+        className={`viewer-stage pan-stage ${pan.dragging ? "dragging" : ""}`}
+        {...pan.stageProps}
+      >
         {error && <div className="viewer-message">{error}</div>}
 
         {!src && !error && <div className="viewer-message">Loading...</div>}
@@ -71,12 +75,12 @@ export function ImageViewer({ path, title }: Props) {
           <img
             src={src}
             alt={title}
-            className={zoom === null ? "viewer-image-fit" : "viewer-image-zoom"}
-            style={zoom && natural ? { width: natural.w * zoom, height: natural.h * zoom } : undefined}
+            className="pan-image"
+            style={pan.imageStyle}
             onLoad={(e) =>
               setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
             }
-            onDoubleClick={() => setZoom((z) => (z === null ? 1 : null))}
+            onDoubleClick={() => (zoom === null ? pan.actualSize() : pan.reset())}
           />
         )}
       </main>

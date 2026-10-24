@@ -22,6 +22,7 @@ interface Props {
 export function PhotoTile({ tile, image, selected, checked, selectMode, missing, onClick, onOpen, onRemove }: Props) {
   const photo = tile.lead;
   const stacked = tile.members.length > 1;
+  const imageName = photo.file_path.split(/[\\/]/).pop() ?? photo.file_path;
 
   return (
     <div
@@ -51,6 +52,7 @@ export function PhotoTile({ tile, image, selected, checked, selectMode, missing,
 
       <div className="photo-library-content">
         <h3>{photo.target_name?.trim() ? photo.target_name : "Untitled Target"}</h3>
+        <p className="photo-file-name" title={imageName}>{imageName}</p>
 
         {missing && <span className="gap-badge gap-under">File missing</span>}
 

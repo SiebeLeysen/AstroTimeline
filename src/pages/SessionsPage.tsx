@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { notify } from "../components/toast";
+import { DatePicker } from "../components/DatePicker";
 import { CalendarHeatmap } from "../components/CalendarHeatmap";
 import { usePersisted } from "../hooks/usePersisted";
 import { getPhotos } from "../services/photoService";
@@ -154,12 +155,7 @@ export function SessionsPage() {
         })}
 
         <div className="plan-form">
-          <input
-            type="date"
-            className="metadata-input"
-            value={planNight}
-            onChange={(e) => setPlanNight(e.target.value)}
-          />
+          <DatePicker value={planNight} onChange={setPlanNight} clearable={false} />
 
           <input
             className="metadata-input"

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { notify } from "../components/toast";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { backupDatabase, restoreDatabase } from "../services/maintenanceService";
+import { FEATURES, setFeature, useFeatures } from "../hooks/useFeatures";
 import { getSetting, setSetting } from "../services/solveService";
 
 import {
@@ -17,6 +18,7 @@ export function SettingsPage() {
   const [apiId, setApiId] = useState("");
   const [apiSecret, setApiSecret] = useState("");
   const [hasSecret, setHasSecret] = useState(false);
+  const features = useFeatures();
   const [message, setMessage] = useState<string | null>(null);
   const [astapPath, setAstapPath] = useState("");
   const [solveFov, setSolveFov] = useState("");
@@ -182,6 +184,26 @@ export function SettingsPage() {
           placeholder="e.g. 0.71 for a Seestar S50, blank to read from the file"
           onChange={(e) => setSolveFov(e.target.value)}
         />
+        </details>
+
+        <details className="advanced">
+          <summary>Advanced: features</summary>
+
+          <p className="muted">Turn off parts of the app you do not use. Changes apply immediately.</p>
+
+          {FEATURES.map((f) => (
+            <label key={f.key} className="feature-toggle">
+              <input
+                type="checkbox"
+                checked={features[f.key]}
+                onChange={(e) => setFeature(f.key, e.target.checked)}
+              />
+              <span>
+                {f.label}
+                <small className="muted"> {f.description}</small>
+              </span>
+            </label>
+          ))}
         </details>
 
         <h2>Backup</h2>

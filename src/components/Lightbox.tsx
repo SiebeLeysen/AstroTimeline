@@ -1,3 +1,4 @@
+import { usePanZoom } from "../hooks/usePanZoom";
 import { useEffect, useState } from "react";
 
 import { loadImage } from "../services/imageService";
@@ -38,8 +39,8 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
 
   const [src, setSrc] = useState<string | null>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-  // null fits the window; otherwise a multiple of the real pixel size.
-  const [zoom, setZoom] = useState<number | null>(null);
+  const pan = usePanZoom(natural);
+  const { zoom } = pan;
   const [info, setInfo] = useState(true);
 
   // Other versions of the same session, for the before/after slider.
@@ -74,7 +75,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
 
     setSrc(null);
     setNatural(null);
-    setZoom(null);
+    pan.reset();
     setCompare(false);
     setOtherId(null);
 
@@ -96,8 +97,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
     if (next >= 0 && next < photos.length) onIndex(next);
   };
 
-  const zoomBy = (factor: number) =>
-    setZoom((z) => Math.min(Math.max((z ?? 1) * factor, 0.1), 8));
+  const zoomBy = (factor: number) => pan.zoomAt(factor);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -106,7 +106,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === "+" || e.key === "=") zoomBy(STEP);
       else if (e.key === "-") zoomBy(1 / STEP);
-      else if (e.key === "0") setZoom(null);
+      else if (e.key === "0") pan.reset();
       else if (e.key.toLowerCase() === "i") setInfo((v) => !v);
     }
 
@@ -158,17 +158,17 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
             {"\u2212"}
           </button>
 
-          <span className="viewer-zoom">{zoom ? `${Math.round(zoom * 100)}%` : "Fit"}</span>
+          <span className="viewer-zoom">{zoom ? `${Math.round(pan.scale * 100)}%` : "Fit"}</span>
 
           <button onClick={() => zoomBy(STEP)} title="Zoom in (+)">
             +
           </button>
 
-          <button className={zoom === null ? "active" : ""} onClick={() => setZoom(null)}>
+          <button className={zoom === null ? "active" : ""} onClick={pan.reset}>
             Fit
           </button>
 
-          <button className={zoom === 1 ? "active" : ""} onClick={() => setZoom(1)}>
+          <button className={zoom === 1 ? "active" : ""} onClick={pan.actualSize}>
             100%
           </button>
 
@@ -204,17 +204,13 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
         </button>
 
         <div
-          className="viewer-stage lightbox-stage"
-          onClick={onClose}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault();
-              zoomBy(e.deltaY < 0 ? STEP : 1 / STEP);
-            }
-          }}
+          ref={pan.stageRef}
+          className={`viewer-stage lightbox-stage pan-stage ${pan.dragging ? "dragging" : ""}`}
+          onClick={() => !pan.moved.current && onClose()}
+          {...pan.stageProps}
         >
           {shown && compare && other && otherSrc && (
-            <div className="compare" onClick={(e) => e.stopPropagation()}>
+            <div className="compare" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
               <img src={shown} alt="" className="compare-img" />
 
               <img
@@ -244,13 +240,13 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
             <img
               src={shown}
               alt={photo.target_name ?? "Photo"}
-              className={zoom === null ? "viewer-image-fit" : "viewer-image-zoom"}
-              style={zoom && natural ? { width: natural.w * zoom, height: natural.h * zoom } : undefined}
+              className="pan-image"
+              style={pan.imageStyle}
               onClick={(e) => e.stopPropagation()}
               onLoad={(e) => {
                 setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight });
               }}
-              onDoubleClick={() => setZoom((z) => (z === null ? 1 : null))}
+              onDoubleClick={() => (zoom === null ? pan.actualSize() : pan.reset())}
             />
           )}
 

@@ -70,6 +70,7 @@
 
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 
   grid-template-columns:
     repeat(auto-fill,
@@ -78,8 +79,29 @@
   gap: 20px;
 }
 
+.photos-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px 0;
+}
+
+.photos-header h1 {
+  font-size: 1.5rem;
+}
+
+.photos-header .header-actions {
+  margin: 0 0 0 auto;
+}
+
+.photos-header .import-button {
+  padding: 8px 14px;
+  font-size: 0.85rem;
+}
+
 .photo-library-card {
   position: relative;
+  min-width: 0;
 
   background: rgba(255, 255, 255, 0.04);
 
@@ -95,6 +117,35 @@
       0.05);
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 .photos-layout {
   display: grid;
 
@@ -106,9 +157,15 @@
 
   padding: 24px;
 
-  height: calc(100vh - 180px);
-
+  flex: 1 1 0;
+  min-height: 0;
   overflow: hidden;
+}
+
+.photos-layout > .photo-library,
+.photos-layout > .photo-editor {
+  height: 100%;
+  min-height: 0;
 }
 
 .select-bar {
@@ -599,7 +656,30 @@
 }
 
 .photo-filters + .photos-layout {
-  height: calc(100vh - 240px);
+  height: auto;
+}
+
+.photos-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.library-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.main-content:has(.photos-page) {
+  overflow: hidden;
+}
+
+.photos-page > :not(.photos-layout) {
+  flex: none;
 }
 
 .photos-layout-full {
@@ -612,6 +692,7 @@
 
 .photo-editor {
   overflow-y: auto;
+  overscroll-behavior: contain;
 
   padding: 24px;
 
@@ -627,6 +708,30 @@
     );
 
   border-radius: 20px;
+}
+
+.editor-header {
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: -24px -24px 18px;
+  padding: 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(13, 19, 34, 0.96);
+  backdrop-filter: blur(16px);
+}
+
+.editor-header h2 {
+  min-width: 0;
+  margin: 0;
+}
+
+.editor-header .close-button {
+  flex: none;
 }
 
 .photo-editor h2 {
@@ -741,6 +846,7 @@
 
 .selected-photo {
   outline: 2px solid #60a5fa;
+  box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.18);
 }
 
 .photo-placeholder {
@@ -763,6 +869,27 @@
 }
 .photo-library-content {
   padding: 12px 14px 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.photo-library-content h3 {
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.25;
+}
+
+.photo-file-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .photo-description {
@@ -1264,4 +1391,76 @@
 .viewer-message {
   margin: auto;
   color: var(--muted);
+}
+
+.settings-form label.feature-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.photo-library-card {
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: -1px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, outline-color 0.2s ease, background 0.2s ease;
+}
+
+.photo-library-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(96, 165, 250, 0.35);
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.photo-library-card:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+.photo-library-card .library-image {
+  transition: transform 0.4s ease;
+}
+
+.photo-library-card:hover .library-image {
+  transform: scale(1.05);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-library-card,
+  .photo-library-card .library-image {
+    transition: none;
+  }
+
+  .photo-library-card:hover,
+  .photo-library-card:hover .library-image {
+    transform: none;
+  }
+}
+
+.viewer-stage.pan-stage {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pan-stage.dragging {
+  cursor: grabbing;
+}
+
+.viewer-stage.pan-stage img.pan-image {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  flex-shrink: 0;
+  transform-origin: center;
+  will-change: transform;
+  -webkit-user-drag: none;
 }

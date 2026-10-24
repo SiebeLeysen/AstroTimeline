@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { importPaths, importPhotos, isImagePath } from "../services/photoImportService";
+import { DatePicker } from "../components/DatePicker";
 import { autoGroupNew } from "../services/autoGroup";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -603,7 +604,7 @@ export function PhotosPage() {
     }, [selectedPhoto]);
 
     return (
-        <>
+        <div className="photos-page">
             {lightboxIndex >= 0 && (
                 <Lightbox
                     photos={lightboxPhotos}
@@ -629,13 +630,8 @@ export function PhotosPage() {
                 />
             )}
 
-            <header className="header">
+            <header className="header header-compact photos-header">
                 <h1>Photos</h1>
-
-                <p>
-                    Manage your astrophotography
-                    library
-                </p>
 
                 <div className="header-actions">
                     <button
@@ -765,6 +761,7 @@ export function PhotosPage() {
                                 </button>
                             </div>
 
+
                             {images[selectedPhoto.id] && (
                                 <div className="editor-preview">
                                     <img
@@ -868,16 +865,7 @@ export function PhotosPage() {
                                 Capture Date
                             </label>
 
-                            <input
-                                type="date"
-                                className="metadata-input"
-                                value={captureDate}
-                                onChange={(e) =>
-                                    setCaptureDate(
-                                        e.target.value
-                                    )
-                                }
-                            />
+                            <DatePicker value={captureDate} onChange={setCaptureDate} />
 
                             <label>
                                 Location
@@ -1052,6 +1040,6 @@ export function PhotosPage() {
                     onCancel={() => setPhotoToDelete(null)}
                 />
             )}
-        </>
+        </div>
     );
 }
