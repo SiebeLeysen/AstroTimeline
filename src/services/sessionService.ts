@@ -2,11 +2,142 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { Photo } from "../types/photo";
 import { moonStatus } from "../components/timeline/moon";
+import type { WeatherForecast } from "./planner/plannerService";
 
-export interface SessionNote {
+// A night as stored: what was recorded about it, and totals of the subs imported for it.
+export interface StoredSession {
+  id: string;
   night: string;
+  location_name: string;
+  latitude: number | null;
+  longitude: number | null;
   notes: string;
+  seeing: number;
   rating: number;
+  final_photo_id: string | null;
+  gear_ids: string[];
+  sub_count: number;
+  light_count: number;
+  light_seconds: number;
+  weather: string | null;
+}
+
+export type SessionUpdate = Pick<
+  StoredSession,
+  "location_name" | "latitude" | "longitude" | "notes" | "seeing" | "rating" | "final_photo_id" | "gear_ids"
+>;
+
+export interface Sub {
+  id: string;
+  file_path: string;
+  session_id: string;
+  format: string;
+  frame_type: string;
+  captured_at: string | null;
+  exposure_seconds: number | null;
+  filter_name: string | null;
+  filter_id: string | null;
+  telescope_id: string | null;
+  camera_id: string | null;
+  gain: number | null;
+  offset: number | null;
+  sensor_temp_c: number | null;
+  binning: number | null;
+  object_name: string | null;
+  target_id: string | null;
+  width: number | null;
+  height: number | null;
+}
+
+export interface IntegrationRow {
+  target_id: string | null;
+  target_name: string;
+  filter: string;
+  frames: number;
+  seconds: number;
+  nights: number;
+}
+
+export interface FrameImportReport {
+  added: number;
+  already_imported: number;
+  failed: number;
+  problems: string[];
+  nights: string[];
+}
+
+export const listSessions = () => invoke<StoredSession[]>("list_sessions");
+export const openSession = (night: string) => invoke<StoredSession>("open_session", { night });
+export const updateSession = (id: string, update: SessionUpdate) => invoke("update_session", { id, update });
+export const deleteSession = (id: string) => invoke("delete_session", { id });
+export const listSubs = (sessionId: string) => invoke<Sub[]>("list_subs", { sessionId });
+export const deleteSubs = (ids: string[]) => invoke("delete_subs", { ids });
+export const getIntegrationTotals = () => invoke<IntegrationRow[]>("get_integration_totals");
+export const fetchSessionWeather = (id: string, latitude: number, longitude: number) =>
+  invoke<WeatherForecast>("fetch_session_weather", { id, latitude, longitude });
+
+// "files" picks frames, "folder" a folder of any number of nights; a night files everything under it.
+export const importFrames = (mode: "files" | "folder", night?: string) =>
+  invoke<FrameImportReport | null>("import_frames", { mode, night: night ?? null });
+
+export function frameImportMessage(r: FrameImportReport) {
+  const parts: string[] = [];
+
+  if (r.added > 0) {
+    parts.push(`Imported ${r.added} sub${r.added === 1 ? "" : "s"} into ${r.nights.length} night${r.nights.length === 1 ? "" : "s"}`);
+  }
+  if (r.already_imported > 0) parts.push(`skipped ${r.already_imported} already imported`);
+  if (r.failed > 0) parts.push(`could not read ${r.failed}`);
+
+  return parts.length ? parts.join(", ") : "No FITS or XISF files found";
+}
+
+// Integration per target, and per filter within it, from rows of target x filter.
+export function totalsByTarget(rows: IntegrationRow[]) {
+  const targets = new Map<string, { key: string; name: string; targetId: string | null; seconds: number; frames: number; filters: IntegrationRow[] }>();
+
+  for (const row of rows) {
+    const key = row.target_id ?? `name:${row.target_name.toLowerCase()}`;
+    const entry = targets.get(key) ?? { key, name: row.target_name, targetId: row.target_id, seconds: 0, frames: 0, filters: [] };
+
+    entry.seconds += row.seconds;
+    entry.frames += row.frames;
+    entry.filters.push(row);
+    targets.set(key, entry);
+  }
+
+  return [...targets.values()]
+    .map((t) => ({ ...t, filters: [...t.filters].sort((a, b) => b.seconds - a.seconds) }))
+    .sort((a, b) => b.seconds - a.seconds);
+}
+
+// Light-frame integration per filter for one night's subs.
+export function subsByFilter(subs: Sub[], filterName: (sub: Sub) => string) {
+  const filters = new Map<string, { filter: string; frames: number; seconds: number; exposures: Set<number> }>();
+
+  for (const sub of subs) {
+    if (sub.frame_type !== "light") continue;
+
+    const name = filterName(sub);
+    const entry = filters.get(name) ?? { filter: name, frames: 0, seconds: 0, exposures: new Set<number>() };
+
+    entry.frames += 1;
+    entry.seconds += sub.exposure_seconds ?? 0;
+    if (sub.exposure_seconds != null) entry.exposures.add(sub.exposure_seconds);
+    filters.set(name, entry);
+  }
+
+  return [...filters.values()].sort((a, b) => b.seconds - a.seconds);
+}
+
+export function calibrationCounts(subs: Sub[]) {
+  const counts = new Map<string, number>();
+
+  for (const sub of subs) {
+    if (sub.frame_type !== "light") counts.set(sub.frame_type, (counts.get(sub.frame_type) ?? 0) + 1);
+  }
+
+  return [...counts.entries()];
 }
 
 export interface Session {
@@ -20,7 +151,6 @@ export interface Session {
   moonIllumination: number;
 }
 
-export const getSessionNotes = () => invoke<SessionNote[]>("get_session_notes");
 
 export interface PlannedSession {
   id: string;
@@ -57,8 +187,6 @@ export function isPlanDone(plan: PlannedSession, photos: Photo[]) {
   );
 }
 
-export const saveSessionNote = (night: string, notes: string, rating: number) =>
-  invoke("save_session_note", { night, notes, rating });
 
 export const photoSeconds = (p: Photo) => (p.exposure_seconds ?? 0) * (p.exposure_count ?? 1);
 
