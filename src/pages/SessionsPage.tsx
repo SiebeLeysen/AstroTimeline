@@ -4,6 +4,7 @@ import { notify } from "../components/toast";
 import { DatePicker } from "../components/DatePicker";
 import { CalendarHeatmap } from "../components/CalendarHeatmap";
 import { usePersisted } from "../hooks/usePersisted";
+import { LibraryIntent, useIntent } from "../navigation";
 import { getPhotos } from "../services/photoService";
 import { getTargets, Target } from "../services/targetService";
 import {
@@ -24,11 +25,15 @@ import { formatDuration } from "../utils/format";
 import { Photo } from "../types/photo";
 import { PageHeader } from "../components/PageHeader";
 
-export function SessionsPage() {
+export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null } = {}) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [targets, setTargets] = useState<Target[]>([]);
   const [notes, setNotes] = useState<Record<string, SessionNote>>({});
   const [openNight, setOpenNight] = usePersisted<string | null>("sessionOpen", null);
+
+  useIntent("sessions", intent, (i) => {
+    if (i.night) setOpenNight(i.night);
+  });
   const [planned, setPlanned] = useState<PlannedSession[]>([]);
   const [planNight, setPlanNight] = useState(tonightKey());
   const [planTarget, setPlanTarget] = useState("");

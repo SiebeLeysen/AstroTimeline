@@ -4,11 +4,12 @@ import { getPhotos } from "../services/photoService";
 import { getTargets } from "../services/targetService";
 import { Photo } from "../types/photo";
 import { Target } from "../services/targetService";
+import { LibraryRequest, Page } from "../navigation";
 
-export type Destination =
-  | { page: string; tab?: string }
-  | { page: "library"; tab: "targets"; targetId: string }
-  | { page: "library"; tab: "photos"; query: string };
+export interface Destination {
+  page: Page;
+  library?: LibraryRequest;
+}
 
 interface Result {
   key: string;
@@ -21,9 +22,9 @@ interface Result {
 const PAGES: Result[] = [
   { key: "p-timeline", group: "Go to", label: "Timeline", destination: { page: "timeline" } },
   { key: "p-planner", group: "Go to", label: "Planner", destination: { page: "planner" } },
-  { key: "p-photos", group: "Go to", label: "Photos", destination: { page: "library", tab: "photos" } },
-  { key: "p-targets", group: "Go to", label: "Targets", destination: { page: "library", tab: "targets" } },
-  { key: "p-sessions", group: "Go to", label: "Sessions", destination: { page: "library", tab: "sessions" } },
+  { key: "p-photos", group: "Go to", label: "Photos", destination: { page: "library", library: { tab: "photos" } } },
+  { key: "p-targets", group: "Go to", label: "Targets", destination: { page: "library", library: { tab: "targets" } } },
+  { key: "p-sessions", group: "Go to", label: "Sessions", destination: { page: "library", library: { tab: "sessions" } } },
   { key: "p-events", group: "Go to", label: "Events", destination: { page: "events" } },
   { key: "p-equipment", group: "Go to", label: "Equipment", destination: { page: "equipment" } },
   { key: "p-settings", group: "Go to", label: "Settings", destination: { page: "settings" } },
@@ -66,7 +67,7 @@ export function SearchPalette({
           group: "Targets",
           label: t.name,
           sub: t.description || undefined,
-          destination: { page: "library", tab: "targets", targetId: t.id },
+          destination: { page: "library", library: { tab: "targets", targetId: t.id } },
         });
       }
     }
@@ -91,7 +92,7 @@ export function SearchPalette({
         group: "Photos",
         label: hit.length > 60 ? `${hit.slice(0, 60)}...` : hit,
         sub: `${count} photo${count === 1 ? "" : "s"}`,
-        destination: { page: "library", tab: "photos", query: hit },
+        destination: { page: "library", library: { tab: "photos", query: hit } },
       });
     }
 
