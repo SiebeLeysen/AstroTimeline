@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { notify } from "../components/toast";
 import { usePersisted } from "../hooks/usePersisted";
+import { LibraryIntent, useIntent } from "../navigation";
 
 import { getPhotos } from "../services/photoService";
 import { loadThumbnails } from "../services/imageService";
@@ -97,11 +98,15 @@ function groupTargets(photos: Photo[], targets: Target[]): TargetGroup[] {
   );
 }
 
-export function TargetsPage() {
+export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null } = {}) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [targetList, setTargetList] = useState<Target[]>([]);
   const [images, setImages] = useState<Record<string, string>>({});
   const [selectedKey, setSelectedKey] = usePersisted<string | null>("targetsSelected", null);
+
+  useIntent("targets", intent, (i) => {
+    if (i.targetId) setSelectedKey(i.targetId);
+  });
   const [error, setError] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
