@@ -119,6 +119,24 @@ async fn get_json(request: reqwest::RequestBuilder) -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
+// One request per year in the horizon, sent together rather than one after another.
+async fn fetch_years(
+    client: &Client,
+    now: DateTime<Utc>,
+    url: impl Fn(i32) -> String,
+) -> Result<Vec<Value>, String> {
+    let handles: Vec<_> = (now.year()..=(now + chrono::Duration::days(HORIZON_DAYS)).year())
+        .map(|year| tauri::async_runtime::spawn(get_json(client.get(url(year)))))
+        .collect();
+    let mut pages = Vec::with_capacity(handles.len());
+
+    for handle in handles {
+        pages.push(handle.await.map_err(|e| e.to_string())??);
+    }
+
+    Ok(pages)
+}
+
 fn meteor_showers(now: DateTime<Utc>, latitude: Option<f64>) -> Vec<CelestialEvent> {
     let mut events = Vec::new();
 
@@ -179,9 +197,7 @@ async fn usno_seasons(
 ) -> Result<Vec<CelestialEvent>, String> {
     let mut events = Vec::new();
 
-    for year in now.year()..=(now + chrono::Duration::days(HORIZON_DAYS)).year() {
-        let json = get_json(client.get(format!("{}/seasons?year={}", USNO, year))).await?;
-
+    for json in fetch_years(client, now, |year| format!("{}/seasons?year={}", USNO, year)).await? {
         for item in json["data"].as_array().into_iter().flatten() {
             let Some(date) = usno_datetime(item) else { continue };
 
@@ -218,9 +234,7 @@ async fn usno_solar_eclipses(
 ) -> Result<Vec<CelestialEvent>, String> {
     let mut events = Vec::new();
 
-    for year in now.year()..=(now + chrono::Duration::days(HORIZON_DAYS)).year() {
-        let json = get_json(client.get(format!("{}/eclipses/solar/year?year={}", USNO, year))).await?;
-
+    for json in fetch_years(client, now, |year| format!("{}/eclipses/solar/year?year={}", USNO, year)).await? {
         for item in json["eclipses_in_year"].as_array().into_iter().flatten() {
             let Some(date) = usno_datetime(item) else { continue };
 
@@ -346,21 +360,25 @@ pub async fn fetch_events(db: Db) -> Result<Vec<CelestialEvent>, String> {
         Err(e) => errors.push(format!("{}: {}", source, e)),
     };
 
-    collect("Seasons", usno_seasons(&client, now).await);
-
     let has_astronomy_api = !settings.astronomy_api_id.is_empty()
         && !settings.astronomy_api_secret.is_empty()
         && !settings.latitude.is_empty()
         && !settings.longitude.is_empty();
 
-    if has_astronomy_api {
-        collect(
-            "AstronomyAPI",
-            astronomy_api_eclipses(&client, &settings, now).await,
-        );
+    // Seasons and eclipses come from separate requests, so both are in flight at once.
+    let seasons = usno_seasons(&client, now);
+    let (seasons, eclipses) = if has_astronomy_api {
+        let eclipses = astronomy_api_eclipses(&client, &settings, now);
+        let (a, b) = futures_util::future::join(seasons, eclipses).await;
+        (a, ("AstronomyAPI", b))
     } else {
-        collect("Solar eclipses", usno_solar_eclipses(&client, now).await);
-    }
+        let eclipses = usno_solar_eclipses(&client, now);
+        let (a, b) = futures_util::future::join(seasons, eclipses).await;
+        (a, ("Solar eclipses", b))
+    };
+
+    collect("Seasons", seasons);
+    collect(eclipses.0, eclipses.1);
 
     // Meteor showers are bundled, so a failure of every online source is not fatal.
     if !errors.is_empty() {

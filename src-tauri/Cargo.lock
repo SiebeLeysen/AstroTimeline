@@ -75,6 +75,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs",
+ "futures-util",
  "image",
  "kamadak-exif",
  "reqwest 0.12.28",

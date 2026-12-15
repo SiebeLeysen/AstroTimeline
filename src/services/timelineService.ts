@@ -1,4 +1,5 @@
 import { getPhotos } from "./photoService";
+import { Photo } from "../types/photo";
 import { loadThumbnail } from "./imageService";
 
 import { TimelineItem } from "../types/timeline";
@@ -27,7 +28,7 @@ async function imageAspect(src: string): Promise<number | undefined> {
 
 async function getEventItems(): Promise<TimelineItem[]> {
   try {
-    const { events } = await loadEvents();
+    const { events } = await loadEvents(false, false, true);
 
     // The timeline page decides which kinds to show.
     return events
@@ -103,12 +104,12 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
     })
   );
 
-  return [...items, ...events, ...(await getPlannedItems())];
+  return [...items, ...events, ...(await getPlannedItems(photos))];
 }
 
-async function getPlannedItems(): Promise<TimelineItem[]> {
+async function getPlannedItems(photos: Photo[]): Promise<TimelineItem[]> {
   try {
-    const [planned, photos] = await Promise.all([getPlannedSessions(), getPhotos()]);
+    const planned = await getPlannedSessions();
 
     return planned
       .filter((p) => !isPlanDone(p, photos))
