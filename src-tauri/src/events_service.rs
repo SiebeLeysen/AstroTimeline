@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
+use crate::database::Db;
 use crate::settings_repository::{self, Settings};
 
 #[derive(Serialize, Clone)]
@@ -324,9 +325,9 @@ async fn astronomy_api_eclipses(
     Ok(events)
 }
 
-pub async fn fetch_events() -> Result<Vec<CelestialEvent>, String> {
-    // Read before any await: the SQLite connection must not live across one.
-    let settings = settings_repository::load().map_err(|e| e.to_string())?;
+pub async fn fetch_events(db: Db) -> Result<Vec<CelestialEvent>, String> {
+    // Read before any await: the database lock must not be held across one.
+    let settings = settings_repository::load(&db.lock()).map_err(|e| e.to_string())?;
 
     let client = Client::builder()
         .timeout(Duration::from_secs(20))

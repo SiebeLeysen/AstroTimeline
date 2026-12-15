@@ -6,8 +6,6 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 use std::path::Path;
 use uuid::Uuid;
 
-use crate::database::database_path;
-
 fn target_from_path(file_path: &str) -> Option<String> {
     Path::new(file_path)
         .file_name()
@@ -51,9 +49,7 @@ fn file_key(path: &str) -> Option<(String, u64)> {
 }
 
 // Ids of later copies of photos already in the library; the earliest import is kept.
-pub fn find_duplicates() -> Result<Vec<String>> {
-    let conn = Connection::open(database_path())?;
-
+pub fn find_duplicates(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt =
         conn.prepare("SELECT id, file_path FROM photos ORDER BY imported_at, id")?;
     let rows: Vec<(String, String)> = stmt
@@ -76,17 +72,15 @@ pub fn find_duplicates() -> Result<Vec<String>> {
 }
 
 // Returns false when the photo is already in the library.
-pub fn insert_photo(file_path: String) -> Result<bool> {
-    let conn = Connection::open(database_path())?;
-
-    if is_duplicate(&conn, &file_path)? {
+pub fn insert_photo(conn: &Connection, file_path: String) -> Result<bool> {
+    if is_duplicate(conn, &file_path)? {
         return Ok(false);
     }
 
     let exif = exif_service::read(&file_path);
     let target = target_from_path(&file_path);
     let target_id = match &target {
-        Some(name) => Some(target_repository::get_or_create(&conn, name)?),
+        Some(name) => Some(target_repository::get_or_create(conn, name)?),
         None => None,
     };
 
@@ -130,9 +124,7 @@ pub fn insert_photo(file_path: String) -> Result<bool> {
 }
 
 // Fills only fields that are still empty, so manual edits are kept.
-pub fn refresh_metadata(id: String) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn refresh_metadata(conn: &Connection, id: String) -> Result<()> {
     let file_path: String = conn.query_row(
         "SELECT file_path FROM photos WHERE id = ?1",
         [&id],
@@ -149,7 +141,7 @@ pub fn refresh_metadata(id: String) -> Result<()> {
 
     let target = if has_target { None } else { target_from_path(&file_path) };
     let target_id = match &target {
-        Some(name) => Some(target_repository::get_or_create(&conn, name)?),
+        Some(name) => Some(target_repository::get_or_create(conn, name)?),
         None => None,
     };
 
@@ -186,9 +178,7 @@ pub fn refresh_metadata(id: String) -> Result<()> {
     Ok(())
 }
 
-pub fn get_photos() -> Result<Vec<Photo>> {
-    let conn = Connection::open(database_path())?;
-
+pub fn get_photos(conn: &Connection) -> Result<Vec<Photo>> {
     let mut stmt = conn.prepare(
         "
         SELECT
@@ -260,8 +250,7 @@ pub fn get_photos() -> Result<Vec<Photo>> {
     Ok(photos)
 }
 
-pub fn delete_photos(ids: Vec<String>) -> Result<()> {
-    let mut conn = Connection::open(database_path())?;
+pub fn delete_photos(conn: &mut Connection, ids: Vec<String>) -> Result<()> {
     let tx = conn.transaction()?;
 
     for id in ids {
@@ -272,8 +261,7 @@ pub fn delete_photos(ids: Vec<String>) -> Result<()> {
 }
 
 // Photos already in a group pull the others into it, so groups can be merged.
-pub fn group_photos(ids: Vec<String>) -> Result<String> {
-    let mut conn = Connection::open(database_path())?;
+pub fn group_photos(conn: &mut Connection, ids: Vec<String>) -> Result<String> {
     let tx = conn.transaction()?;
 
     let mut group = None;
@@ -312,8 +300,7 @@ pub fn group_photos(ids: Vec<String>) -> Result<String> {
     Ok(group)
 }
 
-pub fn ungroup_photos(ids: Vec<String>) -> Result<()> {
-    let mut conn = Connection::open(database_path())?;
+pub fn ungroup_photos(conn: &mut Connection, ids: Vec<String>) -> Result<()> {
     let tx = conn.transaction()?;
 
     for id in ids {
@@ -331,17 +318,13 @@ pub fn ungroup_photos(ids: Vec<String>) -> Result<()> {
     tx.commit()
 }
 
-pub fn set_stage(id: String, stage: Option<String>) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn set_stage(conn: &Connection, id: String, stage: Option<String>) -> Result<()> {
     conn.execute("UPDATE photos SET stage = ?1 WHERE id = ?2", rusqlite::params![stage, id])?;
 
     Ok(())
 }
 
-pub fn delete_photo(id: String) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn delete_photo(conn: &Connection, id: String) -> Result<()> {
     conn.execute(
         "
         DELETE FROM photos
@@ -354,6 +337,7 @@ pub fn delete_photo(id: String) -> Result<()> {
 }
 
 pub fn update_photo(
+    conn: &Connection,
     id: String,
     target_id: Option<String>,
     capture_date: String,
@@ -363,8 +347,6 @@ pub fn update_photo(
     exposure_count: Option<i64>,
     equipment: String,
 ) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
     let target_name: Option<String> = match &target_id {
         Some(target_id) => conn
             .query_row(

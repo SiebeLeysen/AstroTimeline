@@ -2,7 +2,6 @@ use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::database::database_path;
 
 #[derive(Serialize)]
 pub struct Setup {
@@ -15,9 +14,7 @@ pub struct Setup {
     pub sensor_height_mm: f64,
 }
 
-pub fn get_setups() -> Result<Vec<Setup>> {
-    let conn = Connection::open(database_path())?;
-
+pub fn get_setups(conn: &Connection) -> Result<Vec<Setup>> {
     let mut stmt = conn.prepare(
         "
         SELECT id, name, focal_length_mm, aperture_mm, camera_name,
@@ -55,6 +52,7 @@ fn validate(name: &str, focal: f64, width: f64, height: f64) -> Result<(), Strin
 }
 
 pub fn create_setup(
+    conn: &Connection,
     name: String,
     focal_length_mm: f64,
     aperture_mm: f64,
@@ -64,7 +62,6 @@ pub fn create_setup(
 ) -> Result<Setup, String> {
     validate(&name, focal_length_mm, sensor_width_mm, sensor_height_mm)?;
 
-    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
 
     let id = Uuid::new_v4().to_string();
 
@@ -98,6 +95,7 @@ pub fn create_setup(
 }
 
 pub fn update_setup(
+    conn: &Connection,
     id: String,
     name: String,
     focal_length_mm: f64,
@@ -108,7 +106,6 @@ pub fn update_setup(
 ) -> Result<(), String> {
     validate(&name, focal_length_mm, sensor_width_mm, sensor_height_mm)?;
 
-    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
 
     conn.execute(
         "
@@ -132,9 +129,7 @@ pub fn update_setup(
     Ok(())
 }
 
-pub fn delete_setup(id: String) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn delete_setup(conn: &Connection, id: String) -> Result<()> {
     conn.execute("DELETE FROM equipment_setups WHERE id = ?1", [&id])?;
 
     Ok(())

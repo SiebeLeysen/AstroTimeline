@@ -18,7 +18,9 @@ mod session_repository;
 mod maintenance_service;
 mod planned_session_repository;
 
+use database::Db;
 use events_service::CelestialEvent;
+use tauri::State;
 use models::Photo;
 use settings_repository::SettingsView;
 use target_repository::Target;
@@ -58,13 +60,13 @@ async fn open_image_window(
 }
 
 #[tauri::command]
-async fn get_catalog() -> Result<Vec<catalog_service::CatalogObject>, String> {
-    catalog_service::get_catalog().await
+async fn get_catalog(db: State<'_, Db>) -> Result<Vec<catalog_service::CatalogObject>, String> {
+    catalog_service::get_catalog(db.inner().clone()).await
 }
 
 #[tauri::command]
-async fn refresh_catalog() -> Result<Vec<catalog_service::CatalogObject>, String> {
-    catalog_service::refresh_catalog().await
+async fn refresh_catalog(db: State<'_, Db>) -> Result<Vec<catalog_service::CatalogObject>, String> {
+    catalog_service::refresh_catalog(db.inner().clone()).await
 }
 
 #[tauri::command]
@@ -76,12 +78,13 @@ async fn fetch_weather(
 }
 
 #[tauri::command]
-fn get_setups() -> Result<Vec<equipment_repository::Setup>, String> {
-    equipment_repository::get_setups().map_err(|e| e.to_string())
+fn get_setups(db: State<'_, Db>) -> Result<Vec<equipment_repository::Setup>, String> {
+    equipment_repository::get_setups(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn create_setup(
+    db: State<'_, Db>,
     name: String,
     focal_length_mm: f64,
     aperture_mm: f64,
@@ -90,6 +93,7 @@ fn create_setup(
     sensor_height_mm: f64,
 ) -> Result<equipment_repository::Setup, String> {
     equipment_repository::create_setup(
+        &db.lock(),
         name,
         focal_length_mm,
         aperture_mm,
@@ -101,6 +105,7 @@ fn create_setup(
 
 #[tauri::command]
 fn update_setup(
+    db: State<'_, Db>,
     id: String,
     name: String,
     focal_length_mm: f64,
@@ -110,6 +115,7 @@ fn update_setup(
     sensor_height_mm: f64,
 ) -> Result<(), String> {
     equipment_repository::update_setup(
+        &db.lock(),
         id,
         name,
         focal_length_mm,
@@ -121,128 +127,133 @@ fn update_setup(
 }
 
 #[tauri::command]
-fn delete_setup(id: String) -> Result<(), String> {
-    equipment_repository::delete_setup(id).map_err(|e| e.to_string())
+fn delete_setup(db: State<'_, Db>, id: String) -> Result<(), String> {
+    equipment_repository::delete_setup(&db.lock(), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_photo_event_tags() -> Result<Vec<photo_event_repository::PhotoEventTag>, String> {
-    photo_event_repository::get_tags().map_err(|e| e.to_string())
+fn get_photo_event_tags(db: State<'_, Db>) -> Result<Vec<photo_event_repository::PhotoEventTag>, String> {
+    photo_event_repository::get_tags(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn add_photo_event_tag(
+    db: State<'_, Db>,
     photo_id: String,
     event_id: String,
     title: String,
     date: String,
 ) -> Result<(), String> {
-    photo_event_repository::add_tag(photo_id, event_id, title, date).map_err(|e| e.to_string())
+    photo_event_repository::add_tag(&db.lock(), photo_id, event_id, title, date).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn remove_photo_event_tag(photo_id: String, event_id: String) -> Result<(), String> {
-    photo_event_repository::remove_tag(photo_id, event_id).map_err(|e| e.to_string())
+fn remove_photo_event_tag(db: State<'_, Db>, photo_id: String, event_id: String) -> Result<(), String> {
+    photo_event_repository::remove_tag(&db.lock(), photo_id, event_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_setting(key: String) -> Result<String, String> {
-    settings_repository::get_value(&key).map_err(|e| e.to_string())
+fn get_setting(db: State<'_, Db>, key: String) -> Result<String, String> {
+    settings_repository::get_value(&db.lock(), &key).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn set_setting(key: String, value: String) -> Result<(), String> {
-    settings_repository::set_value(&key, &value).map_err(|e| e.to_string())
+fn set_setting(db: State<'_, Db>, key: String, value: String) -> Result<(), String> {
+    settings_repository::set_value(&db.lock(), &key, &value).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_planned_sessions() -> Result<Vec<planned_session_repository::PlannedSession>, String> {
-    planned_session_repository::get_planned().map_err(|e| e.to_string())
+fn get_planned_sessions(db: State<'_, Db>) -> Result<Vec<planned_session_repository::PlannedSession>, String> {
+    planned_session_repository::get_planned(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn create_planned_session(
+    db: State<'_, Db>,
     night: String,
     target_name: String,
     notes: String,
 ) -> Result<planned_session_repository::PlannedSession, String> {
-    planned_session_repository::create_planned(night, target_name, notes).map_err(|e| e.to_string())
+    planned_session_repository::create_planned(&db.lock(), night, target_name, notes).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn delete_planned_session(id: String) -> Result<(), String> {
-    planned_session_repository::delete_planned(id).map_err(|e| e.to_string())
+fn delete_planned_session(db: State<'_, Db>, id: String) -> Result<(), String> {
+    planned_session_repository::delete_planned(&db.lock(), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn backup_database(dest: String) -> Result<(), String> {
-    maintenance_service::backup(dest)
+fn backup_database(db: State<'_, Db>, dest: String) -> Result<(), String> {
+    maintenance_service::backup(&db.lock(), dest)
 }
 
 #[tauri::command]
-fn restore_database(source: String) -> Result<(), String> {
-    maintenance_service::restore(source)
+fn restore_database(db: State<'_, Db>, source: String) -> Result<(), String> {
+    let keep_current_at = database::database_path().with_extension("db.before-restore");
+
+    maintenance_service::restore(&mut db.lock(), source, &keep_current_at)
 }
 
 #[tauri::command]
-fn get_missing_photos() -> Result<Vec<maintenance_service::MissingPhoto>, String> {
-    maintenance_service::missing_photos()
+fn get_missing_photos(db: State<'_, Db>) -> Result<Vec<maintenance_service::MissingPhoto>, String> {
+    maintenance_service::missing_photos(&db.lock())
 }
 
 #[tauri::command]
-fn relink_photos(folder: String) -> Result<usize, String> {
-    maintenance_service::relink(folder)
+fn relink_photos(db: State<'_, Db>, folder: String) -> Result<usize, String> {
+    maintenance_service::relink(&db.lock(), folder)
 }
 
 #[tauri::command]
-fn get_session_notes() -> Result<Vec<session_repository::SessionNote>, String> {
-    session_repository::get_notes().map_err(|e| e.to_string())
+fn get_session_notes(db: State<'_, Db>) -> Result<Vec<session_repository::SessionNote>, String> {
+    session_repository::get_notes(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_session_note(night: String, notes: String, rating: i64) -> Result<(), String> {
-    session_repository::save_note(night, notes, rating).map_err(|e| e.to_string())
+fn save_session_note(db: State<'_, Db>, night: String, notes: String, rating: i64) -> Result<(), String> {
+    session_repository::save_note(&db.lock(), night, notes, rating).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn set_target_goal(id: String, hours: f64) -> Result<(), String> {
-    target_repository::set_goal(id, hours).map_err(|e| e.to_string())
+fn set_target_goal(db: State<'_, Db>, id: String, hours: f64) -> Result<(), String> {
+    target_repository::set_goal(&db.lock(), id, hours).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn solve_photo(id: String) -> Result<solve_service::SolveResult, String> {
-    solve_service::solve_photo(id).await
+async fn solve_photo(db: State<'_, Db>, id: String) -> Result<solve_service::SolveResult, String> {
+    solve_service::solve_photo(db.inner().clone(), id).await
 }
 
 #[tauri::command]
-fn get_targets() -> Result<Vec<Target>, String> {
-    target_repository::get_targets().map_err(|e| e.to_string())
+fn get_targets(db: State<'_, Db>) -> Result<Vec<Target>, String> {
+    target_repository::get_targets(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn create_target(name: String, description: String) -> Result<Target, String> {
-    target_repository::create_target(name, description)
+fn create_target(db: State<'_, Db>, name: String, description: String) -> Result<Target, String> {
+    target_repository::create_target(&db.lock(), name, description)
 }
 
 #[tauri::command]
-fn update_target(id: String, name: String, description: String) -> Result<(), String> {
-    target_repository::update_target(id, name, description)
+fn update_target(db: State<'_, Db>, id: String, name: String, description: String) -> Result<(), String> {
+    target_repository::update_target(&db.lock(), id, name, description)
 }
 
 #[tauri::command]
-fn delete_target(id: String) -> Result<(), String> {
-    target_repository::delete_target(id).map_err(|e| e.to_string())
+fn delete_target(db: State<'_, Db>, id: String) -> Result<(), String> {
+    target_repository::delete_target(&db.lock(), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_settings() -> Result<SettingsView, String> {
-    settings_repository::load()
+fn get_settings(db: State<'_, Db>) -> Result<SettingsView, String> {
+    settings_repository::load(&db.lock())
         .map(|s| s.into_view())
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_settings(
+    db: State<'_, Db>,
     latitude: String,
     longitude: String,
     elevation: String,
@@ -250,6 +261,7 @@ fn save_settings(
     astronomy_api_secret: Option<String>,
 ) -> Result<(), String> {
     settings_repository::save(
+        &db.lock(),
         latitude,
         longitude,
         elevation,
@@ -260,95 +272,99 @@ fn save_settings(
 }
 
 #[tauri::command]
-fn refresh_photo_metadata(id: String) -> Result<(), String> {
-    photo_repository::refresh_metadata(id).map_err(|e| e.to_string())
+fn refresh_photo_metadata(db: State<'_, Db>, id: String) -> Result<(), String> {
+    photo_repository::refresh_metadata(&db.lock(), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_custom_events() -> Result<Vec<CelestialEvent>, String> {
-    event_repository::get_custom_events().map_err(|e| e.to_string())
+fn get_custom_events(db: State<'_, Db>) -> Result<Vec<CelestialEvent>, String> {
+    event_repository::get_custom_events(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn create_custom_event(
+    db: State<'_, Db>,
     title: String,
     date: String,
     description: String,
     has_time: bool,
 ) -> Result<CelestialEvent, String> {
-    event_repository::create_custom_event(title, date, description, has_time)
+    event_repository::create_custom_event(&db.lock(), title, date, description, has_time)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn delete_custom_event(id: String) -> Result<(), String> {
-    event_repository::delete_custom_event(id).map_err(|e| e.to_string())
+fn delete_custom_event(db: State<'_, Db>, id: String) -> Result<(), String> {
+    event_repository::delete_custom_event(&db.lock(), id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_favorite_event_ids() -> Result<Vec<String>, String> {
-    event_repository::get_favorite_event_ids().map_err(|e| e.to_string())
+fn get_favorite_event_ids(db: State<'_, Db>) -> Result<Vec<String>, String> {
+    event_repository::get_favorite_event_ids(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn set_event_favorite(event_id: String, favorite: bool) -> Result<(), String> {
-    event_repository::set_event_favorite(event_id, favorite).map_err(|e| e.to_string())
+fn set_event_favorite(db: State<'_, Db>, event_id: String, favorite: bool) -> Result<(), String> {
+    event_repository::set_event_favorite(&db.lock(), event_id, favorite).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn fetch_celestial_events() -> Result<Vec<CelestialEvent>, String> {
-    events_service::fetch_events().await
+async fn fetch_celestial_events(db: State<'_, Db>) -> Result<Vec<CelestialEvent>, String> {
+    events_service::fetch_events(db.inner().clone()).await
 }
 
 #[tauri::command]
 fn add_photo(
+    db: State<'_, Db>,
     file_path: String,
 ) -> Result<bool, String> {
-    photo_repository::insert_photo(file_path)
+    photo_repository::insert_photo(&db.lock(), file_path)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn find_duplicate_photos() -> Result<Vec<String>, String> {
-    photo_repository::find_duplicates().map_err(|e| e.to_string())
+fn find_duplicate_photos(db: State<'_, Db>) -> Result<Vec<String>, String> {
+    photo_repository::find_duplicates(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn get_photos() -> Result<Vec<Photo>, String> {
-    photo_repository::get_photos()
+fn get_photos(db: State<'_, Db>) -> Result<Vec<Photo>, String> {
+    photo_repository::get_photos(&db.lock())
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn delete_photos(ids: Vec<String>) -> Result<(), String> {
-    photo_repository::delete_photos(ids).map_err(|e| e.to_string())
+fn delete_photos(db: State<'_, Db>, ids: Vec<String>) -> Result<(), String> {
+    photo_repository::delete_photos(&mut db.lock(), ids).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn group_photos(ids: Vec<String>) -> Result<String, String> {
-    photo_repository::group_photos(ids).map_err(|e| e.to_string())
+fn group_photos(db: State<'_, Db>, ids: Vec<String>) -> Result<String, String> {
+    photo_repository::group_photos(&mut db.lock(), ids).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn ungroup_photos(ids: Vec<String>) -> Result<(), String> {
-    photo_repository::ungroup_photos(ids).map_err(|e| e.to_string())
+fn ungroup_photos(db: State<'_, Db>, ids: Vec<String>) -> Result<(), String> {
+    photo_repository::ungroup_photos(&mut db.lock(), ids).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn set_photo_stage(id: String, stage: Option<String>) -> Result<(), String> {
-    photo_repository::set_stage(id, stage).map_err(|e| e.to_string())
+fn set_photo_stage(db: State<'_, Db>, id: String, stage: Option<String>) -> Result<(), String> {
+    photo_repository::set_stage(&db.lock(), id, stage).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn delete_photo(
+    db: State<'_, Db>,
     id: String,
 ) -> Result<(), String> {
-    photo_repository::delete_photo(id)
+    photo_repository::delete_photo(&db.lock(), id)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn update_photo(
+    db: State<'_, Db>,
     id: String,
     target_id: Option<String>,
     capture_date: String,
@@ -359,6 +375,7 @@ fn update_photo(
     equipment: String,
 ) -> Result<(), String> {
     photo_repository::update_photo(
+        &db.lock(),
         id,
         target_id,
         capture_date,
@@ -373,10 +390,10 @@ fn update_photo(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    database::initialize_database()
-        .expect("Failed to initialize database");
+    let db = Db::open(&database::database_path()).expect("Failed to open the database");
 
     tauri::Builder::default()
+        .manage(db)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
