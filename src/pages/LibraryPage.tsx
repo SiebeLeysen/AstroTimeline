@@ -1,10 +1,11 @@
 import { usePersisted } from "../hooks/usePersisted";
+import { LibraryIntent, LibraryTab, useIntent } from "../navigation";
 
 import { PhotosPage } from "./PhotosPage";
 import { TargetsPage } from "./TargetsPage";
 import { SessionsPage } from "./SessionsPage";
 
-export type LibraryTab = "photos" | "targets" | "sessions";
+export type { LibraryTab };
 
 const TABS: { id: LibraryTab; label: string }[] = [
   { id: "photos", label: "Photos" },
@@ -13,8 +14,12 @@ const TABS: { id: LibraryTab; label: string }[] = [
 ];
 
 // One home for the library; the tabs are different views of the same photos.
-export function LibraryPage({ importOnOpen = false }: { importOnOpen?: boolean }) {
+export function LibraryPage({ intent = null }: { intent?: LibraryIntent | null }) {
   const [tab, setTab] = usePersisted<LibraryTab>("libraryTab", "photos");
+
+  useIntent("library", intent, (i) => {
+    if (i.tab) setTab(i.tab);
+  });
 
   return (
     <div className="library-page">
@@ -30,9 +35,9 @@ export function LibraryPage({ importOnOpen = false }: { importOnOpen?: boolean }
         ))}
       </div>
 
-      {tab === "photos" && <PhotosPage importOnOpen={importOnOpen} />}
-      {tab === "targets" && <TargetsPage />}
-      {tab === "sessions" && <SessionsPage />}
+      {tab === "photos" && <PhotosPage intent={intent} />}
+      {tab === "targets" && <TargetsPage intent={intent} />}
+      {tab === "sessions" && <SessionsPage intent={intent} />}
     </div>
   );
 }
