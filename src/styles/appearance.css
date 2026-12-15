@@ -181,7 +181,7 @@ html {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 218px;
+  width: var(--sidebar-w);
   padding: 44px 18px 18px;
   background: var(--panel);
   border-color: var(--border);
@@ -563,15 +563,30 @@ input:focus-visible,
 }
 .timeline-page > .current-sky:not(.current-sky-compact)::before { display: none; }
 
+/* macOS: the window is translucent and the sidebar shows the system's sidebar
+   material. The page colour moves from the window to the content area. */
+:root[data-platform="mac"] { background: transparent; }
+:root[data-platform="mac"] .starfield { left: var(--sidebar-w); background-color: var(--bg); }
+:root[data-platform="mac"] .sidebar {
+  background: rgba(8, 15, 35, 0.28);
+  backdrop-filter: none;
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+:root[data-platform="mac"][data-theme="light"] .sidebar {
+  background: rgba(255, 253, 248, 0.3);
+  border-right-color: var(--border);
+}
+
 @media (max-width: 1100px) {
-  .sidebar { width: 200px; padding-left: 14px; padding-right: 14px; }
+  :root { --sidebar-w: 200px; }
+  .sidebar { padding-left: 14px; padding-right: 14px; }
   .logo { font-size: var(--fs-2xl); }
   .timeline-navigation-hint { display: none; }
   .timeline-zoom { margin-left: auto; }
 }
 
 @media (max-width: 760px) {
-  .sidebar { width: 158px; }
+  :root { --sidebar-w: 158px; }
   .logo { font-size: var(--fs-lg); }
   .nav-item { padding: 10px; font-size: var(--fs-sm); }
   .current-sky { padding: 14px; }

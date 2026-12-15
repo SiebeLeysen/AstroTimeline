@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod database;
 mod catalog_service;
 mod equipment_repository;
@@ -394,8 +396,15 @@ pub fn run() {
         .and_then(|path| Db::open(&path))
         .expect("Failed to open the database");
 
-    tauri::Builder::default()
-        .manage(db)
+    let builder = tauri::Builder::default().manage(db);
+
+    // A menu bar belongs to macOS; on Windows and Linux it would sit inside the window.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(|app, event| app_menu::forward(app, event.id().as_ref()));
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
