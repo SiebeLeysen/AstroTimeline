@@ -3,12 +3,12 @@
 -------------------- */
 
 .close-button {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border);
+  background: var(--wash);
+  color: var(--text);
   padding: 6px 14px;
   border-radius: 999px;
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -32,20 +32,16 @@
   margin-bottom: 20px;
 }
 
-.header-actions {
-  margin-top: 20px;
-}
-
 .import-button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 12px 22px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: linear-gradient(135deg, #3b82f6, #6366f1);
   color: white;
-  font-size: 0.95rem;
+  font-size: var(--fs-lg);
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
@@ -60,7 +56,7 @@
 
 .solved-note {
   margin: -8px 0 16px;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 
 .import-button:hover:not(:disabled) {
@@ -85,7 +81,7 @@
   border: none;
   background: transparent;
   padding: 0 4px;
-  font-size: 1.3rem;
+  font-size: var(--fs-2xl);
   line-height: 1;
   color: var(--muted);
   cursor: pointer;
@@ -107,17 +103,17 @@
 
 .event-form {
   max-width: 520px;
-  margin: 16px 40px 0;
+  margin: 16px var(--page-x) 0;
   padding: 18px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--wash);
+  border: 1px solid var(--border);
 }
 
 .event-form label {
   display: block;
-  color: #cbd5e1;
-  font-size: 0.85rem;
+  color: var(--text-soft);
+  font-size: var(--fs-md);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -131,7 +127,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px 40px 0;
+  padding: 16px var(--page-x) 0;
 }
 
 .toaster {
@@ -155,7 +151,7 @@
   background: rgba(17, 24, 39, 0.95);
   border: 1px solid rgba(34, 197, 94, 0.5);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  font-size: 0.9rem;
+  font-size: var(--fs-lg);
   font-weight: 600;
   animation: toast-in 0.25s ease-out, toast-out 0.3s ease-in 2.3s forwards;
 }
@@ -173,7 +169,7 @@
   border-radius: 50%;
   background: rgba(34, 197, 94, 0.2);
   color: var(--green);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
 }
 
 .toast.error .toast-icon {
@@ -223,9 +219,9 @@
   height: 30px;
   border: none;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--wash);
   color: var(--text);
-  font-size: 1.1rem;
+  font-size: var(--fs-xl);
   cursor: pointer;
 }
 
@@ -243,7 +239,7 @@
 
 .date-picker-weekday {
   padding: 4px 0;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -253,7 +249,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   cursor: pointer;
 }
 

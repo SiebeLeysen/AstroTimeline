@@ -1,16 +1,4 @@
 @media (max-width: 1200px) {
-  .header h1 {
-    font-size: 2rem;
-  }
-
-  .header p {
-    display: none;
-  }
-
-  .photos-header h1 {
-    font-size: 1.5rem;
-  }
-
   .photos-layout:not(.photos-layout-full) {
     grid-template-columns: minmax(0, 1fr) 340px;
   }
@@ -78,7 +66,7 @@
 
     color: white;
 
-    font-size: 0.95rem;
+    font-size: var(--fs-lg);
 
     transition: 0.2s;
   }
@@ -87,7 +75,7 @@
   .metadata-textarea:focus {
     outline: none;
 
-    border-color: #60a5fa;
+    border-color: var(--blue);
 
     box-shadow:
       0 0 0 3px rgba(96, 165, 250, 0.15);
@@ -95,7 +83,7 @@
   
   .selected-photo {
     outline:
-      2px solid #60a5fa;
+      2px solid var(--blue);
   }
 
   .save-button:hover {

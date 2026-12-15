@@ -10,6 +10,7 @@ import {
   getSettings,
   saveSettings,
 } from "../services/astronomy/eventService";
+import { PageHeader } from "../components/PageHeader";
 
 export function SettingsPage() {
   const [latitude, setLatitude] = useState("");
@@ -102,9 +103,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <header className="header header-compact">
-        <h1>Settings</h1>
-      </header>
+      <PageHeader eyebrow="Preferences" title="Settings" />
 
       <div className="settings-form">
         <h2>Observer location</h2>

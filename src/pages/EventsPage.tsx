@@ -14,6 +14,7 @@ import { VisibilityBadge } from "../components/VisibilityBadge";
 import { Dropdown } from "../components/Dropdown";
 import { getPhotoEventTags } from "../services/photoService";
 import { FavoriteStar } from "../components/FavoriteStar";
+import { PageHeader } from "../components/PageHeader";
 
 const KIND_LABELS: Record<CelestialEventKind, string> = {
   eclipse: "Eclipse",
@@ -123,9 +124,7 @@ export function EventsPage() {
 
   return (
     <>
-      <header className="header header-compact">
-        <h1>Events</h1>
-      </header>
+      <PageHeader eyebrow="Sky calendar" title="Events" />
 
       <div className="events-toolbar">
         <Dropdown

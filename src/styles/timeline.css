@@ -37,13 +37,6 @@
   flex-shrink: 0;
 }
 
-.timeline-page > .header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
 .timeline-export-modal::backdrop {
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(10px);
@@ -90,8 +83,8 @@
 }
 
 .timeline-export-picker legend {
-  color: #94a3b8;
-  font-size: 0.8rem;
+  color: var(--muted);
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 
@@ -128,18 +121,18 @@
 }
 
 .timeline-export-choice-body strong {
-  font-size: 0.9rem;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .timeline-export-choice-body small {
-  color: #94a3b8;
-  font-size: 0.75rem;
+  color: var(--muted);
+  font-size: var(--fs-xs);
   line-height: 1.5;
 }
 
 .timeline-export-choice input:checked + .timeline-export-choice-body {
-  border-color: #60a5fa;
+  border-color: var(--blue);
   background: rgba(59, 130, 246, 0.12);
 }
 
@@ -168,7 +161,7 @@
 }
 
 .timeline-export-scale {
-  font-size: 1.35rem;
+  font-size: var(--fs-2xl);
   font-weight: 600;
   line-height: 32px;
 }
@@ -203,8 +196,8 @@
 }
 
 .timeline-export-quality-note {
-  color: #94a3b8;
-  font-size: 0.8rem;
+  color: var(--muted);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   margin: 16px 0 20px;
 }
@@ -221,7 +214,7 @@
   align-items: center;
   gap: 8px;
   color: #bfdbfe;
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   font-weight: 500;
   padding: 8px 14px;
   border-color: rgba(96, 165, 250, 0.35);
@@ -239,8 +232,8 @@
 
 .timeline-export-toolbar {
   margin: 16px 40px 0;
-  font-size: 0.85rem;
-  color: #94a3b8;
+  font-size: var(--fs-md);
+  color: var(--muted);
 }
 
 .timeline-export-toolbar strong {
@@ -253,13 +246,13 @@
 }
 
 .export-selectable.export-checked {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid var(--blue);
   outline-offset: -2px;
   background: rgba(59, 130, 246, 0.18);
 }
 
 .export-selectable:focus-visible {
-  outline: 2px solid #e2e8f0;
+  outline: 2px solid var(--text-soft);
 }
 
 .timeline-export-check {
@@ -269,7 +262,7 @@
   justify-content: center;
   width: 20px;
   height: 20px;
-  border: 1px solid #94a3b8;
+  border: 1px solid var(--muted);
   border-radius: 5px;
   color: #fff;
   background: #111827;
@@ -284,7 +277,7 @@
 
 .export-checked .timeline-export-check {
   background: #2563eb;
-  border-color: #60a5fa;
+  border-color: var(--blue);
 }
 
 .timeline-export-toolbar button:disabled,
@@ -320,7 +313,7 @@
 
 .timeline-load-status {
   min-height: 20px;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -457,7 +450,7 @@
 
 .today-moon {
   margin-top: 4px;
-  font-size: 0.68rem;
+  font-size: var(--fs-2xs);
   white-space: nowrap;
   color: var(--muted);
 }
@@ -481,7 +474,7 @@
 
   transform: translateX(-50%);
 
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 
   color: var(--muted);
@@ -532,7 +525,7 @@
 
   color: var(--red);
 
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: 2px;
 
@@ -616,7 +609,7 @@
 
   width: 100%;
 
-  background: rgba(17, 24, 39, 0.78);
+  background: var(--panel-solid);
 
   backdrop-filter: blur(24px);
 
@@ -633,7 +626,7 @@
 
 .node-card-selected {
   box-shadow:
-    0 0 0 2px #60a5fa,
+    0 0 0 2px var(--blue),
     0 0 35px rgba(96,
       165,
       250,
@@ -662,7 +655,7 @@
 }
 
 .node-card-compact .timeline-card-title {
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
   line-height: 1.25;
 }
 
@@ -691,7 +684,7 @@
 
 .node-card.photo-card.node-card-selected,
 .node-card.photo-card.node-card-selected:hover {
-  box-shadow: 0 0 0 2px #60a5fa, 0 0 35px rgba(96, 165, 250, 0.6);
+  box-shadow: 0 0 0 2px var(--blue), 0 0 35px rgba(96, 165, 250, 0.6);
 }
 
 .node-card.photo-card.export-checked {
@@ -774,7 +767,7 @@
 
   gap: 8px;
 
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -856,7 +849,7 @@
   gap: 5px;
   flex-shrink: 0;
   color: #a7f3d0;
-  font-size: 0.68rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 
@@ -879,7 +872,7 @@
 }
 
 .node-icon {
-  font-size: 1.4rem;
+  font-size: var(--fs-3xl);
 }
 
 .node-text {
@@ -890,7 +883,7 @@
 .node-text h3 {
   margin: 0;
 
-  font-size: 1.15rem;
+  font-size: var(--fs-2xl);
 }
 
 .node-text p {
@@ -902,9 +895,9 @@
 .node-description {
   margin-top: 8px;
 
-  color: #cbd5e1;
+  color: var(--text-soft);
 
-  font-size: 0.9rem;
+  font-size: var(--fs-lg);
 }
 
 /* --------------------
@@ -964,7 +957,7 @@
   background: rgba(245, 158, 11, 0.15);
   border: 1px solid rgba(245, 158, 11, 0.5);
   color: var(--amber);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -972,7 +965,7 @@
   border: none;
   background: transparent;
   color: inherit;
-  font-size: 1rem;
+  font-size: var(--fs-xl);
   line-height: 1;
   cursor: pointer;
 }
@@ -1028,7 +1021,7 @@
 }
 
 .details-card-title {
-  font-size: 1.15rem;
+  font-size: var(--fs-2xl);
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -1108,8 +1101,8 @@
 
 .details-card-description {
   margin: 12px 0 0;
-  color: #cbd5e1;
-  font-size: 0.9rem;
+  color: var(--text-soft);
+  font-size: var(--fs-lg);
   line-height: 1.5;
 }
 
@@ -1146,7 +1139,7 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1159,7 +1152,7 @@
   border-radius: 999px;
   background: rgba(96, 165, 250, 0.18);
   color: var(--blue);
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -1176,7 +1169,7 @@
   padding: 5px 6px;
   border-radius: 8px;
   border-left: 3px solid transparent;
-  font-size: 0.82rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 
@@ -1221,7 +1214,14 @@
 .bundle-time {
   flex-shrink: 0;
   color: var(--amber);
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
+}
+
+/* Dates in a multi-day card are reference, not highlights. */
+.bundle-date {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .bundle-more {
@@ -1231,7 +1231,7 @@
   background: transparent;
   color: var(--blue);
   font-family: inherit;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
 }
@@ -1246,7 +1246,7 @@
 -------------------- */
 
 .timeline-card-title {
-  font-size: 0.95rem;
+  font-size: var(--fs-lg);
   font-weight: 700;
   line-height: 1.25;
 }
@@ -1256,7 +1256,7 @@
   justify-content: space-between;
   gap: 8px;
   margin-top: 4px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -1267,7 +1267,7 @@
 
 .timeline-card-source {
   margin-top: 6px;
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   color: #64748b;
 }
 
@@ -1276,7 +1276,7 @@
   margin-top: 6px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: var(--fs-2xs);
   font-weight: 600;
 }
 

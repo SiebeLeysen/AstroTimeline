@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TimelineItem } from "../../types/timeline";
 import { COMPACT_WIDTH, ExportSelection, TimelineNode } from "./TimelineNode";
 import { BUNDLE_COLLAPSED_ROWS, TimelineBundleNode } from "./TimelineBundleNode";
-import { layoutItems } from "./layout";
+import { CARD_WIDTH, clusterGroups, layoutItems, TimelineGroup } from "./layout";
 import { moonQuarters, moonStatus, QUARTER_NAMES } from "./moon";
 import { TimelineDetailsCard } from "./TimelineDetailsCard";
 import { isPortraitPhoto } from "./photoLayout";
@@ -346,23 +346,28 @@ export function HorizontalTimeline({
   }, [width, canvasPadding, minDate, range, viewportWidth, items.length, selectedItem?.id]);
 
   // Items from the same day share one card so they cannot pile up.
-  const days = new Map<string, TimelineItem[]>();
+  const dayGroups: TimelineGroup<TimelineItem>[] = [];
 
   [...items]
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime())
     .forEach((item) => {
       const key = dayKey(item.timestamp);
+      const last = dayGroups[dayGroups.length - 1];
 
-      days.set(key, [...(days.get(key) ?? []), item]);
+      if (last && last.key === key) {
+        last.items.push(item);
+      } else {
+        dayGroups.push({ key, left: getPosition(item.timestamp), items: [item] });
+      }
     });
 
   // Photo cards shrink only when full-size ones cannot be stacked without overlapping.
-  const makeEntries = (dense: boolean) =>
-    [...days.entries()].map(([key, list]) =>
+  const makeEntries = (groups: TimelineGroup<TimelineItem>[], dense: boolean) =>
+    groups.map(({ key, left, items: list }) =>
       list.length === 1
         ? {
             id: list[0].id,
-            left: getPosition(list[0].timestamp),
+            left,
             height: list[0].type === "photo"
               ? photoHeights.get(photoHeightKey(list[0].id, dense)) ?? itemHeight(list[0], dense)
               : itemHeight(list[0], dense),
@@ -371,7 +376,7 @@ export function HorizontalTimeline({
           }
         : {
             id: `bundle-${key}`,
-            left: getPosition(list[0].timestamp),
+            left,
             height: bundleHeight(list.length, expandedDays.has(key)),
             bundle: { key, items: list },
           }
@@ -386,12 +391,19 @@ export function HorizontalTimeline({
     );
 
   let dense = false;
-  let entries = makeEntries(false);
+  let entries = makeEntries(dayGroups, false);
   let layout = runLayout(entries);
 
   if (layout.overflowed) {
     dense = true;
-    entries = makeEntries(true);
+    entries = makeEntries(dayGroups, true);
+    layout = runLayout(entries);
+  }
+
+  // Still crowded: gather nearby days into one list card rather than let cards overlap.
+  // Each pass widens the stretch a card may cover.
+  for (let span = CARD_WIDTH; layout.overflowed && span <= CARD_WIDTH * 8; span *= 2) {
+    entries = makeEntries(clusterGroups(dayGroups, span), true);
     layout = runLayout(entries);
   }
 
