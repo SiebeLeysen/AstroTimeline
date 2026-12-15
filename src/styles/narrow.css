@@ -1,0 +1,140 @@
+/* Windows narrower than 1,100px: a slimmer sidebar, then a top bar, and panels that stack. */
+
+@media (max-width: 1100px) {
+  .sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+  }
+
+  .photos-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .session-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .integration-row {
+    grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) 100px;
+  }
+
+  .integration-row .goal-bar {
+    display: none;
+  }
+
+  .lightbox-info {
+    width: 260px;
+  }
+
+  .lightbox-body:has(.lightbox-info) .lightbox-next {
+    right: 276px;
+  }
+}
+
+@media (max-width: 900px) {
+  /* The editor panel moves under the grid instead of squeezing it. */
+  .photos-layout,
+  .photos-layout:not(.photos-layout-full) {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .photos-layout > .photo-library,
+  .photos-layout > .photo-editor {
+    height: auto;
+  }
+
+  .photo-editor {
+    width: 100%;
+  }
+
+  .session-detail-header {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .session-detail-header .rating {
+    grid-column: 1 / -1;
+  }
+
+  .plan-row {
+    grid-template-columns: 90px minmax(0, 1fr) auto;
+  }
+
+  .plan-row .close-button {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  .goal-row {
+    grid-template-columns: 110px 1fr 90px;
+  }
+
+  .factor-row {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+
+  .factor-row > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .metadata-row-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lightbox-body {
+    flex-direction: column;
+  }
+
+  .lightbox-info {
+    width: auto;
+    max-height: 35%;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+
+  .lightbox-body:has(.lightbox-info) .lightbox-next {
+    right: 16px;
+  }
+
+  .header {
+    flex-wrap: wrap;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .session-card {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .session-card .rating {
+    grid-column: 2;
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  }
+
+  .stat-card strong {
+    font-size: var(--fs-2xl);
+  }
+
+  .integration-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .integration-filters {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .sub-file {
+    max-width: 120px;
+  }
+}
