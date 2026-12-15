@@ -8,7 +8,33 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use base64::{engine::general_purpose, Engine};
 
-use crate::database::app_data_dir;
+use crate::database::{app_data_dir, Db};
+use crate::photo_repository;
+
+pub const IMAGE_EXTENSIONS: [&str; 5] = ["jpg", "jpeg", "png", "tif", "tiff"];
+
+pub fn is_image_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| IMAGE_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+// The page may only read image files that are in the library, so a script that got into the
+// page cannot read anything else on disk through these commands.
+fn ensure_library_image(db: &Db, path: &str) -> Result<(), String> {
+    if !is_image_path(Path::new(path)) {
+        return Err("Only image files can be opened".into());
+    }
+
+    let known = photo_repository::has_file_path(&db.lock(), path).map_err(|e| e.to_string())?;
+
+    if !known {
+        return Err("That image is not in the library".into());
+    }
+
+    Ok(())
+}
 
 // Resized copies are cached on disk, keyed by path, size, modification time and length.
 fn thumbnail(path: &str, size: u32) -> Result<String, String> {
@@ -67,7 +93,13 @@ fn thumbnail_in_dir(path: &str, size: u32, dir: &Path) -> Result<String, String>
 }
 
 #[tauri::command]
-pub async fn load_thumbnail(path: String, size: u32) -> Result<String, String> {
+pub async fn load_thumbnail(db: tauri::State<'_, Db>, path: String, size: u32) -> Result<String, String> {
+    if !(16..=2048).contains(&size) {
+        return Err("Thumbnail size must be between 16 and 2048 pixels".into());
+    }
+
+    ensure_library_image(db.inner(), &path)?;
+
     tauri::async_runtime::spawn_blocking(move || thumbnail(&path, size))
         .await
         .map_err(|e| e.to_string())?
@@ -93,31 +125,74 @@ fn export_image(path: &str, size: u32) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn load_export_image(path: String, size: u32) -> Result<String, String> {
+pub async fn load_export_image(db: tauri::State<'_, Db>, path: String, size: u32) -> Result<String, String> {
+    ensure_library_image(db.inner(), &path)?;
+
     tauri::async_runtime::spawn_blocking(move || export_image(&path, size))
         .await
         .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-pub fn write_binary_file(path: String, data: String) -> Result<(), String> {
-    let bytes = general_purpose::STANDARD
-        .decode(data)
-        .map_err(|e| e.to_string())?;
+fn safe_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+        .collect();
+    let cleaned = cleaned.trim_matches('.').to_string();
 
-    fs::write(path, bytes).map_err(|e| e.to_string())
+    if cleaned.is_empty() { "AstroTimeline.png".into() } else { cleaned }
+}
+
+fn decode_png(data: &str) -> Result<Vec<u8>, String> {
+    let bytes = general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+
+    if image::guess_format(&bytes).ok() != Some(image::ImageFormat::Png) {
+        return Err("Only PNG images can be saved".into());
+    }
+
+    Ok(bytes)
+}
+
+// The save dialog runs here, not in the page, so the page can only write where the person chose.
+#[tauri::command]
+pub async fn save_png(app: tauri::AppHandle, data: String, file_name: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let bytes = decode_png(&data)?;
+    let file_name = safe_file_name(&file_name);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_file_name(file_name)
+            .add_filter("PNG image", &["png"])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+
+        fs::write(path, bytes).map_err(|e| e.to_string())?;
+
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn load_image(path: String) -> Result<String, String> {
-    let bytes =
-        fs::read(path)
-            .map_err(|e| e.to_string())?;
+pub async fn load_image(db: tauri::State<'_, Db>, path: String) -> Result<String, String> {
+    ensure_library_image(db.inner(), &path)?;
 
-    Ok(
-        general_purpose::STANDARD
-            .encode(bytes)
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::read(path)
+            .map(|bytes| general_purpose::STANDARD.encode(bytes))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -196,6 +271,29 @@ mod tests {
         let bytes = general_purpose::STANDARD.decode(full_size.unwrap()).unwrap();
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (120, 60));
+    }
+
+    #[test]
+    fn only_library_images_can_be_read() {
+        let db = Db::open_in_memory();
+        db.lock()
+            .execute("INSERT INTO photos (id, file_path, imported_at) VALUES ('p', '/sky/m31.tif', 'now')", [])
+            .unwrap();
+
+        assert!(ensure_library_image(&db, "/sky/m31.tif").is_ok());
+        assert!(ensure_library_image(&db, "/sky/m42.tif").is_err());
+        assert!(ensure_library_image(&db, "/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn saved_files_must_be_png_and_names_stay_plain() {
+        assert!(decode_png(&general_purpose::STANDARD.encode(b"#!/bin/sh")).is_err());
+        let mut png = Cursor::new(Vec::new());
+        image::RgbImage::new(1, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assert!(decode_png(&general_purpose::STANDARD.encode(png.into_inner())).is_ok());
+
+        assert_eq!(safe_file_name("../../M 31 card.png"), "_.._M_31_card.png");
+        assert_eq!(safe_file_name(".."), "AstroTimeline.png");
     }
 
     #[test]

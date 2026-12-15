@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 
 import { notify } from "../components/toast";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { backupDatabase, restoreDatabase } from "../services/maintenanceService";
 import { FEATURES, setFeature, useFeatures } from "../hooks/useFeatures";
-import { getSetting, setSetting } from "../services/solveService";
+import { chooseAstapProgram, clearAstapProgram, getSetting, setSetting } from "../services/solveService";
 
 import {
   getSettings,
@@ -26,48 +26,42 @@ export function SettingsPage() {
 
   async function handleBackup() {
     const stamp = new Date().toISOString().slice(0, 10);
-    const dest = await save({
-      defaultPath: `astrotimeline-backup-${stamp}.db`,
-      filters: [{ name: "AstroTimeline backup", extensions: ["db"] }],
-    });
-
-    if (!dest) return;
 
     try {
-      await backupDatabase(dest);
-      notify("Backup saved");
+      if (await backupDatabase(`astrotimeline-backup-${stamp}.db`)) notify("Backup saved");
     } catch (e) {
       notify(String(e), "error");
     }
   }
 
   async function handleRestore() {
-    const source = await open({
-      multiple: false,
-      filters: [{ name: "AstroTimeline backup", extensions: ["db"] }],
-    });
-
-    if (typeof source !== "string") return;
-
     const confirmed = await ask(
-      "Restoring replaces everything in the library with the backup. The current data is kept next to it as a .before-restore file. Continue?",
+      "Restoring replaces everything in the library with a backup. The current data is kept next to it as a .before-restore file. Your ASTAP program and AstronomyAPI keys on this computer stay as they are. Choose a backup file next?",
       { title: "Restore backup", kind: "warning" }
     );
 
     if (!confirmed) return;
 
     try {
-      await restoreDatabase(source);
-      notify("Backup restored. Restart the app to finish.");
+      if (await restoreDatabase()) notify("Backup restored. Restart the app to finish.");
     } catch (e) {
       notify(String(e), "error");
     }
   }
 
-  async function browse(directory: boolean, apply: (path: string) => void) {
-    const picked = await open({ directory, multiple: false });
+  async function chooseAstap() {
+    try {
+      const program = await chooseAstapProgram();
 
-    if (typeof picked === "string") apply(picked);
+      if (program) setAstapPath(program);
+    } catch (e) {
+      notify(String(e), "error");
+    }
+  }
+
+  async function clearAstap() {
+    await clearAstapProgram();
+    setAstapPath("");
   }
 
   useEffect(() => {
@@ -87,10 +81,7 @@ export function SettingsPage() {
     try {
       await saveSettings(latitude, longitude, elevation, apiId, apiSecret);
       window.dispatchEvent(new Event("observer-settings-changed"));
-      await Promise.all([
-        setSetting("astap_path", astapPath),
-        setSetting("solve_fov", solveFov),
-      ]);
+      await setSetting("solve_fov", solveFov);
       notify("Settings saved");
 
       setHasSecret(hasSecret || apiSecret.trim() !== "");
@@ -168,13 +159,19 @@ export function SettingsPage() {
           <input
             className="metadata-input"
             value={astapPath}
-            placeholder="/Applications/ASTAP.app/Contents/MacOS/astap"
-            onChange={(e) => setAstapPath(e.target.value)}
+            readOnly
+            placeholder="Not set. Choose ASTAP.app or the astap program."
           />
 
-          <button className="close-button" onClick={() => browse(false, setAstapPath)}>
-            Browse
+          <button className="close-button" onClick={chooseAstap}>
+            Choose...
           </button>
+
+          {astapPath && (
+            <button className="close-button" onClick={clearAstap}>
+              Clear
+            </button>
+          )}
         </div>
 
         <label>Image field height (degrees)</label>
