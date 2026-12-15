@@ -1388,3 +1388,84 @@
   background: rgba(148, 163, 184, 0.12);
   color: var(--muted);
 }
+
+/* First-run checklist above the timeline. */
+.getting-started {
+  margin: 8px var(--page-x) 8px;
+  padding: 18px 22px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: linear-gradient(110deg, rgba(var(--accent-rgb), 0.14), transparent 80%), var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.getting-started-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.getting-started-head strong {
+  font-size: var(--fs-lg);
+}
+
+.getting-started-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.getting-started-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.getting-started-steps li {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 4px 10px;
+  align-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--wash);
+}
+
+.getting-started-steps li > button {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.getting-started-steps li.done {
+  opacity: 0.65;
+}
+
+.getting-started-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  font-size: var(--fs-xs);
+}
+
+.getting-started-steps li.done .getting-started-mark {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.getting-started-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.getting-started-copy small {
+  color: var(--muted);
+}

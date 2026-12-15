@@ -9,16 +9,26 @@ export const isImagePath = (path: string) =>
 export interface ImportSummary {
   added: number;
   duplicates: number;
+  failed: number;
 }
 
+// One unreadable file does not stop the rest of the import.
 export async function importPaths(paths: string[]): Promise<ImportSummary> {
   let added = 0;
+  let duplicates = 0;
+  let failed = 0;
 
   for (const path of paths) {
-    if (await addPhoto(path)) added++;
+    try {
+      if (await addPhoto(path)) added++;
+      else duplicates++;
+    } catch (error) {
+      console.error("Could not import", path, error);
+      failed++;
+    }
   }
 
-  return { added, duplicates: paths.length - added };
+  return { added, duplicates, failed };
 }
 
 export async function importPhotos() {

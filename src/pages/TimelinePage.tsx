@@ -16,6 +16,7 @@ import {
 import { useCatalogNames } from "../hooks/useCatalogNames";
 import { TimelineLoading } from "../components/timeline/TimelineLoading";
 import { CurrentSky } from "../components/CurrentSky";
+import { GettingStarted } from "../components/GettingStarted";
 
 import { FilterKey, TIMELINE_FILTERS, timelineFilterKey }
   from "../components/timeline/filters";
@@ -51,6 +52,10 @@ interface TimelinePageProps {
   onToggleFavorite: () => void;
   onDeleteEvent: () => void;
   onOpenImage: (item: TimelineItem) => void;
+  onImportPhotos: () => void;
+  onOpenSettings: () => void;
+  // Left out when the Equipment page is turned off.
+  onOpenEquipment?: () => void;
 }
 
 export function TimelinePage({
@@ -60,6 +65,9 @@ export function TimelinePage({
   onToggleFavorite,
   onDeleteEvent,
   onOpenImage,
+  onImportPhotos,
+  onOpenSettings,
+  onOpenEquipment,
 }: TimelinePageProps) {
   const [timelineItems, setTimelineItems] = useState<
     TimelineItem[]
@@ -176,6 +184,15 @@ export function TimelinePage({
       />
 
         <CurrentSky />
+
+        {!loading && !loadError && (
+          <GettingStarted
+            photoCount={photos.length}
+            onImport={onImportPhotos}
+            onOpenSettings={onOpenSettings}
+            onOpenEquipment={onOpenEquipment}
+          />
+        )}
 
         {exportMode ? (
           <div className="timeline-export-toolbar">
