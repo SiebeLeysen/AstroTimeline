@@ -43,20 +43,25 @@ fn configure(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn database_path() -> PathBuf {
-    let home =
-        std::env::var("HOME")
-            .expect("HOME not set");
+// The platform's per-user data folder: ~/Library/Application Support on macOS (where earlier
+// releases already kept the library, so nothing moves), ~/.local/share on Linux, %APPDATA% on Windows.
+// This is the same base folder Tauri's path resolver uses.
+pub fn app_data_dir() -> Result<PathBuf, String> {
+    let base = dirs::data_dir().ok_or("Could not find a data folder for this user")?;
+    let dir = app_data_dir_in(&base);
 
-    let app_dir = PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("AstroTimeline");
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create the data folder {}: {}", dir.display(), e))?;
 
-    fs::create_dir_all(&app_dir)
-        .expect("Failed to create app data directory");
+    Ok(dir)
+}
 
-    app_dir.join("astrotimeline.db")
+fn app_data_dir_in(base: &Path) -> PathBuf {
+    base.join("AstroTimeline")
+}
+
+pub fn database_path() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("astrotimeline.db"))
 }
 
 // ---------------------------------------------------------------------------
@@ -638,6 +643,17 @@ mod tests {
         assert!(after[1] >= before[1]);
         assert_eq!(&before[2..], &after[2..]);
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
+    }
+
+    #[test]
+    fn data_folder_on_macos_is_the_one_earlier_releases_used() {
+        let home = PathBuf::from("/Users/someone");
+        let base = home.join("Library").join("Application Support");
+
+        assert_eq!(app_data_dir_in(&base), home.join("Library/Application Support/AstroTimeline"));
+
+        #[cfg(target_os = "macos")]
+        assert_eq!(dirs::data_dir(), dirs::home_dir().map(|h| h.join("Library/Application Support")));
     }
 
     #[test]

@@ -8,14 +8,11 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use base64::{engine::general_purpose, Engine};
 
-use crate::database::database_path;
+use crate::database::app_data_dir;
 
 // Resized copies are cached on disk, keyed by path, size, modification time and length.
 fn thumbnail(path: &str, size: u32) -> Result<String, String> {
-    let dir = database_path()
-        .parent()
-        .map(|p| p.join("thumbnails"))
-        .ok_or("No data directory")?;
+    let dir = app_data_dir()?.join("thumbnails");
 
     thumbnail_in_dir(path, size, &dir)
 }
