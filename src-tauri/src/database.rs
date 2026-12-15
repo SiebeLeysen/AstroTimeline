@@ -77,6 +77,7 @@ const MIGRATIONS: &[Migration] = &[
     baseline_v1,
     foreign_keys_and_indexes_v2,
     gear_sessions_and_subs_v3,
+    drop_astronomy_api_keys_v4,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -552,6 +553,15 @@ fn upsert_gear(conn: &Connection, kind: &str, name: &str, fill: impl Fn(&Connect
     )?;
     fill(conn)?;
     g_id(conn, kind, name)
+}
+
+// Eclipses are now computed locally, so the AstronomyAPI credentials have no use left.
+fn drop_astronomy_api_keys_v4(conn: &Transaction) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE key IN ('astronomy_api_id', 'astronomy_api_secret')",
+        [],
+    )?;
+    Ok(())
 }
 
 // Sensor sizes are the 1/2.8" and 1/1.2" sensors at 2.9 um pixels, using the telephoto camera.
