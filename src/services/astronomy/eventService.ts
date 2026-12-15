@@ -52,16 +52,62 @@ export interface Settings {
 
 let cached: Promise<RawEvent[]> | null = null;
 
+const STORED_EVENTS_KEY = "celestial-events-cache";
+export const REMOTE_EVENTS_UPDATED = "celestial-events-updated";
+
+// The last online result, kept between launches so the timeline can draw without waiting on the network.
+function readStoredEvents(): RawEvent[] | null {
+  try {
+    const stored = localStorage.getItem(STORED_EVENTS_KEY);
+
+    return stored ? (JSON.parse(stored) as RawEvent[]) : null;
+  } catch (error) {
+    console.warn("Ignoring unreadable stored events:", error);
+
+    return null;
+  }
+}
+
+function storeEvents(events: RawEvent[]) {
+  const json = JSON.stringify(events);
+
+  try {
+    if (localStorage.getItem(STORED_EVENTS_KEY) === json) return;
+
+    localStorage.setItem(STORED_EVENTS_KEY, json);
+  } catch (error) {
+    console.warn("Could not store events for the next launch:", error);
+  }
+
+  window.dispatchEvent(new Event(REMOTE_EVENTS_UPDATED));
+}
+
 // Cached so the timeline and Events page share one network round trip.
 function fetchRemoteEvents(refresh: boolean) {
   if (!cached || refresh) {
-    cached = invoke<RawEvent[]>("fetch_celestial_events").catch((error) => {
-      cached = null;
-      throw error;
-    });
+    cached = invoke<RawEvent[]>("fetch_celestial_events")
+      .then((events) => {
+        storeEvents(events);
+
+        return events;
+      })
+      .catch((error) => {
+        cached = null;
+        throw error;
+      });
   }
 
   return cached;
+}
+
+// Without the network: the last stored result, while a fresh one is fetched in the background.
+// REMOTE_EVENTS_UPDATED fires when that fresh result differs from what was stored.
+function storedRemoteEvents(): Promise<RawEvent[]> {
+  const pending = fetchRemoteEvents(false);
+
+  pending.catch((error) => console.error("Could not refresh online events:", error));
+
+  return Promise.resolve(readStoredEvents() ?? []);
 }
 
 export interface LoadedEvents {
@@ -72,12 +118,14 @@ export interface LoadedEvents {
 
 export async function loadEvents(
   refresh = false,
-  includePast = false
+  includePast = false,
+  // Use the stored online events instead of waiting for the network.
+  stored = false
 ): Promise<LoadedEvents> {
   let error: string | null = null;
 
   const [remote, custom, favoriteIds, tags] = await Promise.all([
-    fetchRemoteEvents(refresh).catch((e) => {
+    (stored ? storedRemoteEvents() : fetchRemoteEvents(refresh)).catch((e) => {
       error = String(e);
 
       return [] as RawEvent[];

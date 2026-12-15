@@ -295,8 +295,6 @@ html {
 .timeline-page .current-sky-moon small { font-size: var(--fs-2xs); margin-top: 3px; }
 .timeline-filters { padding: 12px var(--page-x) 8px; }
 .filter-chip { border-color: var(--border); font-size: var(--fs-xs); padding: 6px 11px; }
-.timeline-load-status { margin: 0 var(--page-x); min-height: 0; }
-.timeline-load-status:empty { display: none; }
 .timeline-load-error { margin: 8px var(--page-x); }
 .timeline-wrapper {
   display: flex;

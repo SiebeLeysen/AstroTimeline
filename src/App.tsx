@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import "./App.css";
 
@@ -9,12 +9,7 @@ import { Destination, SearchPalette } from "./components/SearchPalette";
 import { setPersisted } from "./hooks/usePersisted";
 
 import { TimelinePage } from "./pages/TimelinePage";
-import { LibraryPage } from "./pages/LibraryPage";
-import { PlannerPage } from "./pages/PlannerPage";
-import { EventsPage } from "./pages/EventsPage";
-import { EquipmentPage } from "./pages/EquipmentPage";
 import { useFeatures } from "./hooks/useFeatures";
-import { SettingsPage } from "./pages/SettingsPage";
 
 import { TimelineItem } from "./types/timeline";
 import { openImageWindow } from "./services/imageService";
@@ -24,6 +19,13 @@ import {
   setEventFavorite,
 } from "./services/astronomy/eventService";
 
+
+// The timeline opens first; the other pages load the first time they are visited.
+const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
+const PlannerPage = lazy(() => import("./pages/PlannerPage").then((m) => ({ default: m.PlannerPage })));
+const EventsPage = lazy(() => import("./pages/EventsPage").then((m) => ({ default: m.EventsPage })));
+const EquipmentPage = lazy(() => import("./pages/EquipmentPage").then((m) => ({ default: m.EquipmentPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
@@ -214,6 +216,7 @@ function AppContent() {
 
         {/* PAGE CONTENT */}
         <main className="main-content">
+          <Suspense fallback={null}>
           {activePage === "timeline" && (
             <TimelinePage
               selectedItem={selectedItem}
@@ -247,6 +250,7 @@ function AppContent() {
           {activePage === "settings" && (
             <SettingsPage />
           )}
+          </Suspense>
         </main>
       </div>
     </>

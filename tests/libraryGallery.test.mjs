@@ -101,7 +101,7 @@ test("timeline and library start with placeholders instead of misleading empty s
     setSelectedItem() {}, onToggleFavorite() {}, onDeleteEvent() {}, onOpenImage() {},
   })));
   assert.match(timeline, /role="status" aria-live="polite"/);
-  assert.match(timeline, /Loading timeline photos and events/);
+  assert.match(timeline, /Loading your timeline/);
   assert.match(timeline, /class="timeline-loading" aria-hidden="true"/);
   assert.ok(!timeline.includes("No timeline items"));
 
