@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 use crate::database::Db;
-use crate::settings_repository::{self, Settings};
+use crate::settings_repository;
 
 #[derive(Serialize, Clone)]
 pub struct CelestialEvent {
@@ -22,7 +22,6 @@ pub struct CelestialEvent {
 }
 
 const USNO: &str = "https://aa.usno.navy.mil/api";
-const ASTRONOMY_API: &str = "https://api.astronomyapi.com/api/v2";
 
 // How far ahead events are fetched and listed.
 const HORIZON_DAYS: i64 = 120;
@@ -72,20 +71,6 @@ fn month_name(month: u32) -> &'static str {
     .get(month.saturating_sub(1) as usize)
     .copied()
     .unwrap_or("")
-}
-
-fn title_case(s: &str) -> String {
-    s.split(|c: char| c == '_' || c.is_whitespace())
-        .filter(|w| !w.is_empty())
-        .map(|w| {
-            let mut chars = w.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn usno_datetime(item: &Value) -> Option<DateTime<Utc>> {
@@ -227,118 +212,6 @@ async fn usno_seasons(
     Ok(events)
 }
 
-// Global list, used when no AstronomyAPI credentials are configured.
-async fn usno_solar_eclipses(
-    client: &Client,
-    now: DateTime<Utc>,
-) -> Result<Vec<CelestialEvent>, String> {
-    let mut events = Vec::new();
-
-    for json in fetch_years(client, now, |year| format!("{}/eclipses/solar/year?year={}", USNO, year)).await? {
-        for item in json["eclipses_in_year"].as_array().into_iter().flatten() {
-            let Some(date) = usno_datetime(item) else { continue };
-
-            if date < now {
-                continue;
-            }
-
-            let full = item["event"].as_str().unwrap_or("Solar Eclipse");
-            let title = full.split(" of ").next().unwrap_or(full).to_string();
-
-            let mut event = make_event(
-                "eclipse",
-                title,
-                date,
-                format!("{}.", full),
-                "US Naval Observatory",
-            );
-
-            event.has_time = false;
-            event.visibility_note =
-                "Global event. Add AstronomyAPI keys in Settings to check your location".to_string();
-
-            events.push(event);
-        }
-    }
-
-    Ok(events)
-}
-
-async fn astronomy_api_eclipses(
-    client: &Client,
-    settings: &Settings,
-    now: DateTime<Utc>,
-) -> Result<Vec<CelestialEvent>, String> {
-    let from = now.format("%Y-%m-%d").to_string();
-    let to = (now + chrono::Duration::days(HORIZON_DAYS)).format("%Y-%m-%d").to_string();
-    let mut events = Vec::new();
-
-    for body in ["sun", "moon"] {
-        let request = client
-            .get(format!("{}/bodies/events/{}", ASTRONOMY_API, body))
-            .basic_auth(&settings.astronomy_api_id, Some(&settings.astronomy_api_secret))
-            .query(&[
-                ("latitude", settings.latitude.as_str()),
-                ("longitude", settings.longitude.as_str()),
-                ("elevation", settings.elevation.as_str()),
-                ("from_date", from.as_str()),
-                ("to_date", to.as_str()),
-                ("time", "00:00:00"),
-                ("output", "rows"),
-            ]);
-
-        let json = get_json(request).await?;
-
-        for row in json["data"]["rows"].as_array().into_iter().flatten() {
-            for raw in row["events"].as_array().into_iter().flatten() {
-                let kind = raw["type"].as_str().unwrap_or("eclipse");
-
-                let Some(date) = raw["eventHighlights"]["peak"]["date"]
-                    .as_str()
-                    .and_then(|d| DateTime::parse_from_rfc3339(d).ok())
-                    .map(|d| d.with_timezone(&Utc))
-                else {
-                    continue;
-                };
-
-                if date < now {
-                    continue;
-                }
-
-                let mut description = String::from("Peak as seen from your location.");
-
-                if let Some(obscuration) = raw["extraInfo"]["obscuration"].as_f64() {
-                    description = format!(
-                        "Peak as seen from your location, obscuration {:.0}%.",
-                        obscuration * 100.0
-                    );
-                }
-
-                let mut event = make_event(
-                    "eclipse",
-                    title_case(kind),
-                    date,
-                    description,
-                    "AstronomyAPI",
-                );
-
-                if let Some(altitude) = raw["eventHighlights"]["peak"]["altitude"].as_f64() {
-                    event.visible = Some(altitude > 0.0);
-                    event.visibility_note = if altitude > 0.0 {
-                        format!("{:.0}\u{b0} above the horizon at peak", altitude)
-                    } else {
-                        format!("{:.0}\u{b0} below the horizon at peak", -altitude)
-                    };
-                }
-
-                events.push(event);
-            }
-        }
-    }
-
-    Ok(events)
-}
-
 pub async fn fetch_events(db: Db) -> Result<Vec<CelestialEvent>, String> {
     // Read before any await: the database lock must not be held across one.
     let settings = settings_repository::load(&db.lock()).map_err(|e| e.to_string())?;
@@ -360,25 +233,8 @@ pub async fn fetch_events(db: Db) -> Result<Vec<CelestialEvent>, String> {
         Err(e) => errors.push(format!("{}: {}", source, e)),
     };
 
-    let has_astronomy_api = !settings.astronomy_api_id.is_empty()
-        && !settings.astronomy_api_secret.is_empty()
-        && !settings.latitude.is_empty()
-        && !settings.longitude.is_empty();
-
-    // Seasons and eclipses come from separate requests, so both are in flight at once.
-    let seasons = usno_seasons(&client, now);
-    let (seasons, eclipses) = if has_astronomy_api {
-        let eclipses = astronomy_api_eclipses(&client, &settings, now);
-        let (a, b) = futures_util::future::join(seasons, eclipses).await;
-        (a, ("AstronomyAPI", b))
-    } else {
-        let eclipses = usno_solar_eclipses(&client, now);
-        let (a, b) = futures_util::future::join(seasons, eclipses).await;
-        (a, ("Solar eclipses", b))
-    };
-
-    collect("Seasons", seasons);
-    collect(eclipses.0, eclipses.1);
+    // Eclipses are computed on this computer by the frontend (astronomy-engine).
+    collect("Seasons", usno_seasons(&client, now).await);
 
     // Meteor showers are bundled, so a failure of every online source is not fatal.
     if !errors.is_empty() {
