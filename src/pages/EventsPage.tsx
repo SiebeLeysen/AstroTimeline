@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { notify } from "../components/toast";
 import { DatePicker } from "../components/DatePicker";
 
 import {
@@ -104,7 +106,20 @@ export function EventsPage() {
   }
 
   async function handleDelete(event: CelestialEvent) {
-    await deleteCustomEvent(event.id);
+    const confirmed = await ask(`Delete "${event.title}"? This cannot be undone.`, {
+      title: "Delete event",
+      kind: "warning",
+      okLabel: "Delete",
+    });
+
+    if (!confirmed) return;
+
+    try {
+      await deleteCustomEvent(event.id);
+    } catch (e) {
+      notify(`Could not delete the event: ${e}`, "error");
+      return;
+    }
 
     setExpandedId(null);
 

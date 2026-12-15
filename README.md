@@ -1,21 +1,78 @@
-Markdown
 # AstroTimeline
- 
-AstroTimeline is a native desktop application for astrophotographers that combines historical observations, astrophotography images, and future celestial events into a single timeline experience.
- 
-Built with React, TypeScript, Tauri, Rust, and SQLite.
- 
+
+AstroTimeline is a desktop app for astrophotographers. It puts your photos, observing
+sessions and the sky's events on one timeline, and keeps an overview of your targets,
+nights and gear. Everything stays on your computer.
+
+## Install
+
+Download the latest release for macOS or Windows from the
+[Releases page](https://github.com/SiebeLeysen/AstroTimeline/releases). The app checks for
+updates once per launch and asks before installing them. Updates are signed and refused if
+the signature does not match.
+
+## Getting started
+
+1. **Import your photos.** Use *Import photos* on the Timeline's welcome card or in Library,
+   or drop images onto the window. Capture dates, targets and exposure details are read from
+   the file (EXIF and file name) where possible, and photos taken on the same night are
+   grouped into a session.
+2. **Set your observing location** in Settings (decimal degrees, north and east positive).
+   The Planner, rise and set times, weather and local events need it.
+3. **Add your telescope and camera** in Equipment (optional). The Planner frames targets in
+   your field of view.
+
+Search everything with the Search button in the sidebar, or press <kbd>⌘K</kbd>
+(<kbd>Ctrl K</kbd> on Windows and Linux).
+
+### Supported image formats
+
+JPG, PNG and TIFF. FITS, XISF and camera RAW files are not read yet: export your stacked
+result as a 16-bit TIFF (or a JPG) from your stacking or processing software first.
+
+### Where your data lives
+
+The library is a single SQLite file in your user data folder:
+
+- macOS: `~/Library/Application Support/AstroTimeline/`
+- Windows: `%APPDATA%\AstroTimeline\`
+- Linux: `~/.local/share/AstroTimeline/`
+
+Your image files are referenced in place, never copied or changed. Use *Settings > Backup*
+to save the library to one file. Backups leave out your ASTAP program path and AstronomyAPI
+keys, and restoring a backup keeps the ones on this computer. If you move your image
+folders, *Locate folder* on the Library's missing-files banner relinks photos by file name.
+
+### Privacy
+
+Images are never uploaded. To show the sky, the app contacts:
+
+| Service | Used for | Receives |
+| --- | --- | --- |
+| Open-Meteo | Weather forecast | Your location |
+| AstronomyAPI (only if you add keys) | Eclipses seen from your location | Your location and your keys |
+| US Naval Observatory | Seasons and eclipses | Nothing personal |
+| Wikipedia, Wikimedia Commons | Reference pictures | Target names |
+| CDS (Strasbourg), NASA SkyView | Survey previews | Sky coordinates |
+| GitHub | Object catalogue, app updates | Nothing personal |
+
+### Optional: plate solving
+
+Install [ASTAP](https://www.hnsky.org/astap.htm) with a star database, then choose the
+program in *Settings > Advanced: plate solving*. *Identify target* then appears on photos.
+
 ## Features
- 
-- Import and manage astrophotography images
-- Edit image metadata (target, capture date, description)
-- Interactive observation timeline
+
+- Import and manage astrophotography images, grouped by target and by night
+- Edit image metadata (target, capture date, exposure, equipment, notes)
+- Interactive observation timeline with sky events, moon phase and weather
+- Planner for tonight's best targets, framed for your setup
 - High-resolution PNG timeline export with target names and individual photo selection
-- Local SQLite storage
-- Native desktop application for macOS, Windows, and Linux
- 
+- Local SQLite storage with backup and restore
+- Native desktop application for macOS, Windows and Linux
+
 ## Technology Stack
- 
+
 - React
 - TypeScript
 - Tauri

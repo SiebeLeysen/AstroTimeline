@@ -13,7 +13,7 @@ const TABS: { id: LibraryTab; label: string }[] = [
 ];
 
 // One home for the library; the tabs are different views of the same photos.
-export function LibraryPage() {
+export function LibraryPage({ importOnOpen = false }: { importOnOpen?: boolean }) {
   const [tab, setTab] = usePersisted<LibraryTab>("libraryTab", "photos");
 
   return (
@@ -30,7 +30,7 @@ export function LibraryPage() {
         ))}
       </div>
 
-      {tab === "photos" && <PhotosPage />}
+      {tab === "photos" && <PhotosPage importOnOpen={importOnOpen} />}
       {tab === "targets" && <TargetsPage />}
       {tab === "sessions" && <SessionsPage />}
     </div>
