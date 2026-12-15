@@ -12,6 +12,7 @@ import {
   Setup,
   updateSetup,
 } from "../services/planner/plannerService";
+import { PageHeader } from "../components/PageHeader";
 
 interface Form {
   name: string;
@@ -122,15 +123,15 @@ export function EquipmentPage() {
 
   return (
     <>
-      <header className="header header-compact">
-        <h1>Equipment</h1>
-      </header>
-
-      <div className="events-toolbar">
-        <button className="close-button" onClick={showForm ? () => setShowForm(false) : startCreate}>
-          {showForm ? "Cancel" : "Add setup"}
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Your gear"
+        title="Equipment"
+        actions={
+          <button className="close-button" onClick={showForm ? () => setShowForm(false) : startCreate}>
+            {showForm ? "Cancel" : "Add setup"}
+          </button>
+        }
+      />
 
       {showForm && (
         <div className="event-form">

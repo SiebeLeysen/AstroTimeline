@@ -45,6 +45,7 @@ import { solvePhoto, getSetting } from "../services/solveService";
 
 import { Photo } from "../types/photo";
 import { formatDuration } from "../utils/format";
+import { PageHeader } from "../components/PageHeader";
 
 // Events within a few days of the capture date, or all of them when the date is unknown.
 function nearbyEvents(events: CelestialEvent[], captureDate: string) {
@@ -55,6 +56,24 @@ function nearbyEvents(events: CelestialEvent[], captureDate: string) {
     return events.filter(
         (e) => Math.abs(e.date.getTime() - taken) <= 3 * 86400000
     );
+}
+
+// Splits target groups into runs: consecutive single-capture targets together, others alone.
+function groupRuns<G extends { tiles: unknown[] }>(groups: G[]) {
+    const runs: { single: boolean; groups: G[] }[] = [];
+
+    for (const group of groups) {
+        const single = group.tiles.length === 1;
+        const last = runs[runs.length - 1];
+
+        if (single && last?.single) {
+            last.groups.push(group);
+        } else {
+            runs.push({ single, groups: [group] });
+        }
+    }
+
+    return runs;
 }
 
 export function PhotosPage() {
@@ -699,13 +718,10 @@ export function PhotosPage() {
                 />
             )}
 
-            <header className="header header-compact photos-header">
-                <div>
-                    <h1>Photos</h1>
-                    <p className="photo-gallery-intro">Your night sky, organised by target.</p>
-                </div>
-
-                <div className="header-actions">
+            <PageHeader
+                title="Photos"
+                subtitle="Your night sky, organised by target."
+                actions={<>
                     <button
                         className="import-button"
                         onClick={handleImport}
@@ -725,8 +741,8 @@ export function PhotosPage() {
                             Identify targets
                         </button>
                     )}
-                </div>
-            </header>
+                </>}
+            />
 
             <LibraryBanners
                 duplicateCount={duplicates.length}
@@ -822,7 +838,13 @@ export function PhotosPage() {
                         </div>
                     )}
 
-                    {groupByTarget ? photoGroups.map((group) => (
+                    {groupByTarget ? groupRuns(photoGroups).map((run) => run.single ? (
+                        // Targets with a single capture share one grid: the tile already names
+                        // the target, so a header per photo would only push the rest off screen.
+                        <div className="photo-target-grid photo-target-singles" key={`singles-${run.groups[0].key}`}>
+                            {run.groups.map((group) => renderTile(group.tiles[0]))}
+                        </div>
+                    ) : run.groups.map((group) => (
                         <section className="photo-target-section" key={group.key} aria-label={group.name}>
                             <header className="photo-target-header">
                                 <div className="photo-target-cover">
@@ -842,7 +864,7 @@ export function PhotosPage() {
                             </header>
                             <div className="photo-target-grid">{group.tiles.map(renderTile)}</div>
                         </section>
-                    )) : <div className="photo-target-grid">{tiles.map(renderTile)}</div>}
+                    ))) : <div className="photo-target-grid">{tiles.map(renderTile)}</div>}
                 </div>
 
                 {/* METADATA PANEL */}

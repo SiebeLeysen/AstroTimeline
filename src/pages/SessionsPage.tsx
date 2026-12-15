@@ -22,6 +22,7 @@ import {
 } from "../services/sessionService";
 import { formatDuration } from "../utils/format";
 import { Photo } from "../types/photo";
+import { PageHeader } from "../components/PageHeader";
 
 export function SessionsPage() {
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -106,9 +107,7 @@ export function SessionsPage() {
 
   return (
     <div className="sessions-page">
-      <header className="header header-compact">
-        <h1>Sessions</h1>
-      </header>
+      <PageHeader title="Sessions" />
 
       <section className="session-panel">
         <h2>Planned sessions</h2>

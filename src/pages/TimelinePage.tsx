@@ -20,6 +20,7 @@ import { CurrentSky } from "../components/CurrentSky";
 import { FilterKey, TIMELINE_FILTERS, timelineFilterKey }
   from "../components/timeline/filters";
 import { TimelineExportDialog } from "../components/timeline/TimelineExportDialog";
+import { PageHeader } from "../components/PageHeader";
 
 const STORAGE_KEY = "timeline-hidden";
 
@@ -149,24 +150,22 @@ export function TimelinePage({
 
   return (
     <div className="timeline-page">
-        <header className="header header-compact">
-        <div>
-          <span className="eyebrow">Your observing journal</span>
-          <h1>Timeline</h1>
-          {!loading && !loadError && <p className="timeline-summary">
-            {photos.length} {photos.length === 1 ? "photo" : "photos"}
-            {" \u00b7 "}{items.length - photos.length} {items.length - photos.length === 1 ? "event" : "events"}
-          </p>}
-        </div>
-        <button className="close-button timeline-export-trigger" disabled={loading || !photos.length}
+      <PageHeader
+        eyebrow="Your observing journal"
+        title="Timeline"
+        subtitle={!loading && !loadError && <>
+          {photos.length} {photos.length === 1 ? "photo" : "photos"}
+          {" \u00b7 "}{items.length - photos.length} {items.length - photos.length === 1 ? "event" : "events"}
+        </>}
+        actions={<button className="close-button timeline-export-trigger" disabled={loading || !photos.length}
           hidden={exportMode} onClick={startExport}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5" />
           </svg>
           Export
-        </button>
-        </header>
+        </button>}
+      />
 
         <CurrentSky />
 
