@@ -33,6 +33,7 @@
   --radius-lg: 16px;
   --radius-xl: 20px;
 
+  --sidebar-w: 218px;
   --card-w: 220px;
   color-scheme: dark;
 }
@@ -71,10 +72,15 @@ body,
 
   color: var(--text);
 
+  /* The platform's own UI font: SF Pro on macOS, Segoe UI on Windows. */
   font-family:
-    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
     system-ui,
+    "Segoe UI",
+    Roboto,
     sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* --------------------
