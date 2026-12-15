@@ -21,6 +21,7 @@ import { FilterKey, TIMELINE_FILTERS, timelineFilterKey }
   from "../components/timeline/filters";
 import { TimelineExportDialog } from "../components/timeline/TimelineExportDialog";
 import { PageHeader } from "../components/PageHeader";
+import { REMOTE_EVENTS_UPDATED } from "../services/astronomy/eventService";
 
 const STORAGE_KEY = "timeline-hidden";
 
@@ -72,7 +73,7 @@ export function TimelinePage({
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState(false);
   const [exportIds, setExportIds] = useState<Set<string>>(new Set());
-  const { commonNames, loading: catalogLoading } = useCatalogNames(
+  const { commonNames } = useCatalogNames(
     timelineItems.some(hasCatalogDesignation),
   );
   const items = useMemo(
@@ -128,9 +129,16 @@ export function TimelinePage({
     [items, hidden, favoritesOnly],
   );
 
+  // Fresh online events arrive after the first draw; fold them in without the loader.
+  useEffect(() => {
+    const refresh = () => setReload((value) => value + 1);
+    window.addEventListener(REMOTE_EVENTS_UPDATED, refresh);
+    return () => window.removeEventListener(REMOTE_EVENTS_UPDATED, refresh);
+  }, []);
+
+  // Only the first load shows the loader; later reloads swap the items in place.
   useEffect(() => {
     let active = true;
-    setLoading(true);
     setLoadError(null);
 
     getTimelineItems()
@@ -203,13 +211,13 @@ export function TimelinePage({
           </button>
         </div>}
 
-        <div className="timeline-load-status" role="status" aria-live="polite">
-          {loading ? "Loading timeline photos and events..." : catalogLoading ? "Loading target names..." : ""}
+        <div className="sr-only" role="status" aria-live="polite">
+          {loading ? "Loading your timeline" : ""}
         </div>
         {loadError && (
           <div className="timeline-load-error" role="alert">
             <span>Could not load the timeline: {loadError}</span>
-            <button className="close-button" onClick={() => setReload((value) => value + 1)}>Retry</button>
+            <button className="close-button" onClick={() => { setLoading(true); setReload((value) => value + 1); }}>Retry</button>
           </div>
         )}
         {loading && timelineItems.length === 0 ? <TimelineLoading /> : (
