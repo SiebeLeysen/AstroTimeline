@@ -8,6 +8,7 @@ use crate::database::database_path;
 pub struct CatalogObject {
     pub name: String,
     pub common_name: String,
+    pub designations: Vec<String>,
     pub kind: String,
     pub constellation: String,
     pub ra_hours: f64,
@@ -102,6 +103,17 @@ fn parse_catalog(text: &str) -> Vec<CatalogObject> {
 
         let messier = fields[23];
         let common_name = fields[28].split(',').next().unwrap_or("").trim().to_string();
+        let mut designations = vec![fields[0].trim().to_string()];
+
+        for (prefix, values) in [("M", messier), ("NGC", fields[24]), ("IC", fields[25])] {
+            for value in values.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+                let designation = format!("{prefix}{value}");
+
+                if !designations.contains(&designation) {
+                    designations.push(designation);
+                }
+            }
+        }
 
         // Keep the list to well-known or reasonably bright, large objects.
         let notable = !messier.trim().is_empty()
@@ -115,6 +127,7 @@ fn parse_catalog(text: &str) -> Vec<CatalogObject> {
         objects.push(CatalogObject {
             name: display_name(fields[0], messier),
             common_name,
+            designations,
             kind: kind.to_string(),
             constellation: fields[4].trim().to_string(),
             ra_hours: ra,
@@ -128,21 +141,29 @@ fn parse_catalog(text: &str) -> Vec<CatalogObject> {
     objects
 }
 
-pub fn load_cached() -> Result<Vec<CatalogObject>> {
-    let conn = Connection::open(database_path())?;
-
+fn load(conn: &Connection) -> Result<Vec<CatalogObject>> {
     let mut stmt = conn.prepare(
         "
         SELECT name, common_name, kind, constellation, ra_hours, dec_degrees,
-               major_arcmin, minor_arcmin, magnitude
+               major_arcmin, minor_arcmin, magnitude, designations
         FROM catalog_objects
         ",
     )?;
 
     let rows = stmt.query_map([], |row| {
+        let raw_designations: String = row.get(9)?;
+        let designations = serde_json::from_str(&raw_designations).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                9,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?;
+
         Ok(CatalogObject {
             name: row.get(0)?,
             common_name: row.get(1)?,
+            designations,
             kind: row.get(2)?,
             constellation: row.get(3)?,
             ra_hours: row.get(4)?,
@@ -153,22 +174,30 @@ pub fn load_cached() -> Result<Vec<CatalogObject>> {
         })
     })?;
 
-    Ok(rows.filter_map(Result::ok).collect())
+    rows.collect()
 }
 
-fn store(objects: &[CatalogObject]) -> Result<()> {
-    let mut conn = Connection::open(database_path())?;
+pub fn load_cached() -> Result<Vec<CatalogObject>> {
+    let conn = Connection::open(database_path())?;
+
+    load(&conn)
+}
+
+fn store_in(conn: &mut Connection, objects: &[CatalogObject]) -> Result<()> {
     let tx = conn.transaction()?;
 
     tx.execute("DELETE FROM catalog_objects", [])?;
 
     for o in objects {
+        let designations = serde_json::to_string(&o.designations)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+
         tx.execute(
             "
             INSERT OR REPLACE INTO catalog_objects
                 (name, common_name, kind, constellation, ra_hours, dec_degrees,
-                 major_arcmin, minor_arcmin, magnitude)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 major_arcmin, minor_arcmin, magnitude, designations)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
             ",
             params![
                 o.name,
@@ -179,12 +208,19 @@ fn store(objects: &[CatalogObject]) -> Result<()> {
                 o.dec_degrees,
                 o.major_arcmin,
                 o.minor_arcmin,
-                o.magnitude
+                o.magnitude,
+                designations
             ],
         )?;
     }
 
     tx.commit()
+}
+
+fn store(objects: &[CatalogObject]) -> Result<()> {
+    let mut conn = Connection::open(database_path())?;
+
+    store_in(&mut conn, objects)
 }
 
 // Downloaded once from OpenNGC, then served from the local database.
@@ -195,6 +231,10 @@ pub async fn get_catalog() -> Result<Vec<CatalogObject>, String> {
         return Ok(cached);
     }
 
+    refresh_catalog().await
+}
+
+pub async fn refresh_catalog() -> Result<Vec<CatalogObject>, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .user_agent("AstroTimeline")
@@ -221,4 +261,87 @@ pub async fn get_catalog() -> Result<Vec<CatalogObject>, String> {
     store(&objects).map_err(|e| e.to_string())?;
 
     Ok(objects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn catalog_row(
+        name: &str,
+        messier: &str,
+        ngc: &str,
+        ic: &str,
+        common_name: &str,
+    ) -> String {
+        let mut fields = vec![""; 32];
+        fields[0] = name;
+        fields[1] = "Neb";
+        fields[2] = "05:35:16";
+        fields[3] = "-05:23:22";
+        fields[4] = "Ori";
+        fields[5] = "90";
+        fields[6] = "60";
+        fields[23] = messier;
+        fields[24] = ngc;
+        fields[25] = ic;
+        fields[28] = common_name;
+
+        fields.join(";")
+    }
+
+    #[test]
+    fn preserves_primary_messier_and_cross_catalog_designations() {
+        let input = format!(
+            "header\n{}\n{}",
+            catalog_row("NGC1976", "042", "", "", "Orion Nebula,Other name"),
+            catalog_row("NGC1909", "", "1909", "2118,2119", "Example Nebula")
+        );
+        let objects = parse_catalog(&input);
+
+        assert_eq!(objects.len(), 2);
+        assert_eq!(objects[0].name, "M42");
+        assert_eq!(objects[0].common_name, "Orion Nebula");
+        assert_eq!(objects[0].designations, ["NGC1976", "M042"]);
+        assert_eq!(
+            objects[1].designations,
+            ["NGC1909", "IC2118", "IC2119"]
+        );
+    }
+
+    #[test]
+    fn catalogue_designations_round_trip_through_the_cache() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE catalog_objects (
+                name TEXT PRIMARY KEY, common_name TEXT NOT NULL,
+                kind TEXT NOT NULL, constellation TEXT NOT NULL,
+                ra_hours REAL NOT NULL, dec_degrees REAL NOT NULL,
+                major_arcmin REAL NOT NULL, minor_arcmin REAL NOT NULL,
+                magnitude REAL, designations TEXT NOT NULL DEFAULT '[]'
+            );",
+        )
+        .unwrap();
+        let input = format!(
+            "header\n{}",
+            catalog_row("NGC1976", "042", "", "", "Orion Nebula")
+        );
+        let objects = parse_catalog(&input);
+
+        store_in(&mut conn, &objects).unwrap();
+        let cached = load(&conn).unwrap();
+
+        assert_eq!(cached.len(), 1);
+        assert_eq!(cached[0].name, "M42");
+        assert_eq!(cached[0].common_name, "Orion Nebula");
+        assert_eq!(cached[0].designations, ["NGC1976", "M042"]);
+
+        conn.execute("UPDATE catalog_objects SET designations = '[]'", []).unwrap();
+        let legacy = load(&conn).unwrap();
+        assert_eq!(legacy[0].common_name, "Orion Nebula");
+        assert!(legacy[0].designations.is_empty());
+
+        conn.execute("UPDATE catalog_objects SET designations = 'invalid'", []).unwrap();
+        assert!(load(&conn).is_err());
+    }
 }

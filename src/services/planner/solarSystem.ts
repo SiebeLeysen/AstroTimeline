@@ -32,6 +32,7 @@ export function solarSystemObjects(date = new Date()): CatalogObject[] {
     return {
       name,
       common_name: "",
+      designations: [],
       kind,
       constellation: Astronomy.Constellation(eq.ra, eq.dec).symbol,
       ra_hours: eq.ra,

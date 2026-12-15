@@ -1,21 +1,27 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { notify } from "../components/toast";
-import { WeeklyOutlook } from "../components/WeeklyOutlook";
+import { CurrentSky } from "../components/CurrentSky";
+import { nightBase, WeeklyOutlook } from "../components/WeeklyOutlook";
 
 import { getSettings } from "../services/astronomy/eventService";
 import { SetupPicker } from "../components/SetupPicker";
 import { TargetSheet } from "../components/TargetSheet";
+import { PlannerTargetPreview } from "../components/PlannerTargetPreview";
 import { createTarget, getTargets, Target } from "../services/targetService";
 import { getPhotos } from "../services/photoService";
 import {
   createPlannedSession,
   getPlannedSessions,
-  integrationSeconds,
   PlannedSession,
   tonightKey,
 } from "../services/sessionService";
 import { Photo } from "../types/photo";
+import {
+  targetPhotoPreviews,
+  targetPhotoStatus,
+  unambiguousCommonTargetNames,
+} from "../services/planner/targetPhotoPreviews";
 import {
   CatalogObject,
   fetchWeather,
@@ -38,6 +44,7 @@ const time = (d: Date) =>
 const normalise = (name: string) => name.replace(/\s+/g, "").toUpperCase();
 
 const PLAN_COLORS = ["#60a5fa", "#4ade80", "#fbbf24", "#f472b6"];
+const NO_PREVIEW_PHOTOS: readonly Photo[] = [];
 
 function scoreClass(score: number) {
   if (score >= 80) return "score-excellent";
@@ -60,7 +67,7 @@ export function PlannerPage() {
   const [setups, setSetups] = useState<Setup[]>([]);
   const [setupId, setSetupId] = useState("");
   const [targets, setTargets] = useState<Target[]>([]);
-  const [captured, setCaptured] = useState<Map<string, number>>(new Map());
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [newOnly, setNewOnly] = useState(false);
   const [planned, setPlanned] = useState<PlannedSession[]>([]);
 
@@ -109,37 +116,28 @@ export function PlannerPage() {
 
       setCoords({ lat, lon, elevation: parseFloat(settings.elevation) || 0 });
 
-      const [setupList, targetList] = await Promise.all([getSetups(), getTargets()]);
+      // Start independent network requests before loading the local library.
+      getCatalog()
+        .then(setCatalog)
+        .catch((e) => setCatalogError(String(e)));
+      const weatherRequest = fetchWeather(lat, lon)
+        .then(setWeather)
+        .catch((e) => setError(String(e)));
+      const [setupList] = await Promise.all([
+        getSetups().then((items) => {
+          setSetups(items);
+          return items;
+        }),
+        getTargets().then(setTargets),
+        getPlannedSessions().then(setPlanned),
+        getPhotos().then(setPhotos),
+      ]);
 
-      setSetups(setupList);
-      setTargets(targetList);
-      setPlanned(await getPlannedSessions());
-
-      const byName = new Map<string, Photo[]>();
-
-      for (const p of await getPhotos()) {
-        if (!p.target_name) continue;
-
-        const key = normalise(p.target_name);
-
-        byName.set(key, [...(byName.get(key) ?? []), p]);
-      }
-
-      const seconds = new Map(
-        [...byName.entries()].map(([key, list]) => [key, integrationSeconds(list)])
-      );
-
-      setCaptured(seconds);
       setSetupId((current) =>
         setupList.some((s) => s.id === current) ? current : (setupList[0]?.id ?? "")
       );
 
-      // The catalogue may fail on its own (first run downloads it); weather still shows.
-      getCatalog()
-        .then(setCatalog)
-        .catch((e) => setCatalogError(String(e)));
-
-      setWeather(await fetchWeather(lat, lon));
+      await weatherRequest;
     } catch (e) {
       setError(String(e));
     } finally {
@@ -166,7 +164,29 @@ export function PlannerPage() {
     [weather, night, observer]
   );
 
+  // The sky card follows the day picked in the weekly outlook; targets stay on tonight.
+  const [selectedDay, setSelectedDay] = useState(0);
+
+  const dayBase = useMemo(() => nightBase(selectedDay), [selectedDay, weather]);
+
+  const dayNight = useMemo(
+    () => (selectedDay === 0 ? night : observer ? getNightWindow(observer, dayBase) : null),
+    [selectedDay, night, observer, dayBase]
+  );
+
+  const daySky = useMemo(
+    () =>
+      selectedDay === 0
+        ? sky
+        : weather && dayNight && observer
+          ? buildSkyReport(weather, dayNight, observer, dayBase)
+          : null,
+    [selectedDay, sky, weather, dayNight, observer, dayBase]
+  );
+
   const setup = setups.find((s) => s.id === setupId) ?? null;
+  const previewPhotos = useMemo(() => targetPhotoPreviews(catalog, photos), [catalog, photos]);
+  const uniqueCommonNames = useMemo(() => unambiguousCommonTargetNames(catalog), [catalog]);
 
   const fov = useMemo(
     () =>
@@ -186,16 +206,14 @@ export function PlannerPage() {
 
     const status = (o: CatalogObject) => {
       const keys = [normalise(o.name), ...(o.common_name ? [normalise(o.common_name)] : [])];
-      const hours = Math.max(...keys.map((k) => captured.get(k) ?? 0)) / 3600;
       const goal = Math.max(...keys.map((k) => goals.get(k) ?? 0));
 
-      return { hours, goal };
+      return { ...targetPhotoStatus(previewPhotos.get(o.name)), goal };
     };
 
     return rankTargets(catalog, observer, night, fov)
       .map((t) => {
-        const { hours, goal } = status(t.object);
-        const fresh = hours === 0;
+        const { hours, goal, fresh } = status(t.object);
         const under = goal > 0 && hours < goal;
 
         return { ...t, hours, goal, fresh, under, rank: t.score + (fresh ? 8 : 0) + (under ? 5 : 0) };
@@ -203,7 +221,7 @@ export function PlannerPage() {
       .filter((t) => !newOnly || t.fresh)
       .sort((a, b) => b.rank - a.rank)
       .slice(0, 15);
-  }, [observer, night, fov, catalog, captured, targets, newOnly]);
+  }, [observer, night, fov, catalog, previewPhotos, targets, newOnly]);
 
   // Greedy: best-ranked targets claim the part of the dark window where they are high.
   const plan = useMemo(() => {
@@ -287,6 +305,8 @@ export function PlannerPage() {
         <h1>Tonight</h1>
       </header>
 
+      <CurrentSky />
+
       <div className="events-toolbar">
         <button className="close-button" onClick={loadAll} disabled={loading}>
           {loading ? "Loading..." : "Refresh"}
@@ -303,34 +323,40 @@ export function PlannerPage() {
         </div>
       )}
 
-      {sky && night && (
+      {daySky && dayNight && (
         <div className="planner">
           <div className="sky-card">
-            <div className={`sky-score ${scoreClass(sky.score)}`}>
-              <strong>{sky.score}</strong>
+            <div className={`sky-score ${scoreClass(daySky.score)}`}>
+              <strong>{daySky.score}</strong>
 
-              <span>{sky.label}</span>
+              <span>{daySky.label}</span>
             </div>
 
             <div className="sky-details">
-              <h2>Sky quality</h2>
+              <h2>
+                Sky quality
+                {selectedDay > 0 &&
+                  ` \u00b7 ${dayBase.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}`}
+              </h2>
 
               <p className="muted">
-                {night.darkness === "night" && night.samples.length === 0
-                  ? "No dark hours tonight."
-                  : `Dark from ${time(night.samples[0].date)} to ${time(
-                      night.samples[night.samples.length - 1].date
-                    )} (${night.darkness} twilight limit)`}
+                {dayNight.darkness === "night" && dayNight.samples.length === 0
+                  ? selectedDay === 0
+                    ? "No dark hours tonight."
+                    : "No dark hours on this night."
+                  : `Dark from ${time(dayNight.samples[0].date)} to ${time(
+                      dayNight.samples[dayNight.samples.length - 1].date
+                    )} (${dayNight.darkness} twilight limit)`}
               </p>
 
-              {sky.bestWindow && (
+              {daySky.bestWindow && (
                 <p>
-                  Best window: <strong>{time(sky.bestWindow.start)}</strong> to{" "}
-                  <strong>{time(sky.bestWindow.end)}</strong> (score {sky.bestWindow.score})
+                  Best window: <strong>{time(daySky.bestWindow.start)}</strong> to{" "}
+                  <strong>{time(daySky.bestWindow.end)}</strong> (score {daySky.bestWindow.score})
                 </p>
               )}
 
-              {sky.notes.map((note) => (
+              {daySky.notes.map((note) => (
                 <p key={note} className="muted">
                   {note}
                 </p>
@@ -339,7 +365,7 @@ export function PlannerPage() {
           </div>
 
           <div className="factor-list">
-            {sky.factors.map((f) => (
+            {daySky.factors.map((f) => (
               <div key={f.key} className="factor-row">
                 <span className="factor-label">{f.label}</span>
 
@@ -356,7 +382,7 @@ export function PlannerPage() {
           </div>
 
           <div className="hour-strip">
-            {sky.hourly.map((h, i) => (
+            {daySky.hourly.map((h, i) => (
               <div
                 key={h.date.getTime()}
                 className={`hour-col ${h.dark ? "" : "hour-daylight"}`}
@@ -368,7 +394,7 @@ export function PlannerPage() {
                 />
 
                 <span className="hour-label">
-                  {i === 0 || h.date.getHours() !== sky.hourly[i - 1].date.getHours()
+                  {i === 0 || h.date.getHours() !== daySky.hourly[i - 1].date.getHours()
                     ? String(h.date.getHours()).padStart(2, "0")
                     : ""}
                 </span>
@@ -390,6 +416,8 @@ export function PlannerPage() {
           fov={fov}
           planned={planned}
           onPlan={planNight}
+          selected={selectedDay}
+          onSelect={setSelectedDay}
         />
       )}
 
@@ -547,13 +575,23 @@ export function PlannerPage() {
             {ranked.map((t, i) => (
               <div
                 key={t.object.name}
+                data-target-name={t.object.name}
                 className={`event-row ${t.object.name === selectedName ? "event-row-expanded" : ""}`}
                 onClick={() =>
                   setSelectedName(t.object.name === selectedName ? null : t.object.name)
                 }
               >
-                <div className="event-row-date">
+                <div className="event-row-date planner-target-rank">
                   <strong>{i + 1}</strong>
+                  <div className="planner-target-preview">
+                    <PlannerTargetPreview
+                      key={JSON.stringify((previewPhotos.get(t.object.name) ?? NO_PREVIEW_PHOTOS).map((photo) => [photo.id, photo.file_path]))}
+                      object={t.object}
+                      fov={fov}
+                      photos={previewPhotos.get(t.object.name) ?? NO_PREVIEW_PHOTOS}
+                      commonNameIsUnique={uniqueCommonNames.has(t.object.name)}
+                    />
+                  </div>
                 </div>
 
                 <div className="event-row-body">
@@ -569,12 +607,15 @@ export function PlannerPage() {
                     {t.object.magnitude != null && ` \u00b7 mag ${t.object.magnitude.toFixed(1)}`}
                     {` \u00b7 ${t.object.major_arcmin.toFixed(0)}'`}
                     {t.fresh && <span className="gap-badge gap-new">New target</span>}
-                    {!t.fresh && t.under && (
+                    {!t.fresh && t.hours === 0 && (
+                      <span className="gap-badge">Previously captured</span>
+                    )}
+                    {!t.fresh && t.hours > 0 && t.under && (
                       <span className="gap-badge gap-under">
                         {t.hours.toFixed(1)}h of {t.goal}h goal
                       </span>
                     )}
-                    {!t.fresh && !t.under && (
+                    {!t.fresh && t.hours > 0 && !t.under && (
                       <span className="gap-badge">{t.hours.toFixed(1)}h captured</span>
                     )}
                   </p>

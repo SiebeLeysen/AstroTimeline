@@ -85,6 +85,7 @@ export function SettingsPage() {
   async function handleSave() {
     try {
       await saveSettings(latitude, longitude, elevation, apiId, apiSecret);
+      window.dispatchEvent(new Event("observer-settings-changed"));
       await Promise.all([
         setSetting("astap_path", astapPath),
         setSetting("solve_fov", solveFov),

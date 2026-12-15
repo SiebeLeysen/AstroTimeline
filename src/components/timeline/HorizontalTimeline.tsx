@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TimelineItem } from "../../types/timeline";
-import { COMPACT_WIDTH, TimelineNode } from "./TimelineNode";
+import { COMPACT_WIDTH, ExportSelection, TimelineNode } from "./TimelineNode";
 import { BUNDLE_COLLAPSED_ROWS, TimelineBundleNode } from "./TimelineBundleNode";
 import { layoutItems } from "./layout";
 import { moonQuarters, moonStatus, QUARTER_NAMES } from "./moon";
 import { TimelineDetailsCard } from "./TimelineDetailsCard";
+import { isPortraitPhoto } from "./photoLayout";
+import { useAppearance } from "../AppearanceProvider";
+import { DaylightSky } from "../DaylightSky";
 
 function MoonGlyph({ quarter }: { quarter: number }) {
   return (
@@ -25,6 +28,7 @@ function MoonGlyph({ quarter }: { quarter: number }) {
 
 interface Props {
   items: TimelineItem[];
+  exportSelection?: ExportSelection;
 
   selectedItem: TimelineItem | null;
 
@@ -37,11 +41,13 @@ interface Props {
 
 const DAY_MS = 86400000;
 const EXPANDED_WIDTH = 340;
+const EXPANDED_PORTRAIT_WIDTH = 380;
 const EXPANDED_WIDE = 620;
 
 // Rough height of the enlarged card, used to keep it inside the visible area.
 function estimateCardHeight(item: TimelineItem, wide: boolean) {
-  const rows = 1 + (item.hasTime ? 1 : 0) + (item.source ? 1 : 0);
+  const rows = 1 + (item.hasTime ? 1 : 0) + (item.source ? 1 : 0) +
+    (item.catalogDesignation ? 1 : 0);
   const description = item.description ? Math.ceil(item.description.length / 42) * 22 + 16 : 0;
 
   const info =
@@ -50,12 +56,16 @@ function estimateCardHeight(item: TimelineItem, wide: boolean) {
     (item.visibilityNote ? 44 : 0) +
     description +
     (item.custom ? 50 : 0);
-  const image = item.image ? (wide ? 235 : 182) : 0;
+  const portrait = isPortraitPhoto(item);
+  const image = item.image ? (portrait ? 260 : wide ? 235 : 182) : 0;
 
-  return 70 + (wide ? Math.max(image, info) : image + info);
+  return 70 + (wide || portrait ? Math.max(image, info) : image + info);
 }
 const BASE_WIDTH = 5000;
 const CANVAS_PADDING = 250;
+
+const photoHeightKey = (id: string, dense: boolean) =>
+  `${dense ? "dense" : "regular"}:${id}`;
 
 type TickUnit = "day" | "week" | "month" | "year";
 
@@ -80,13 +90,15 @@ function isCompact(item: TimelineItem) {
 
 // Rough card heights, used only to decide how many rows fit.
 function itemHeight(item: TimelineItem, dense: boolean) {
-  if (isCompact(item)) return 46;
+  if (isCompact(item)) return 94;
 
   if (item.type === "event") return 135;
 
-  if (dense) return item.image ? 118 : 70;
+  if (isPortraitPhoto(item)) return dense ? 110 : 172;
 
-  return item.image ? 185 : 95;
+  if (dense) return item.image ? 140 : 90;
+
+  return item.image ? 205 : 110;
 }
 
 function bundleHeight(count: number, expanded: boolean) {
@@ -145,17 +157,33 @@ export function HorizontalTimeline({
   onToggleFavorite,
   onDeleteEvent,
   onOpenImage,
+  exportSelection,
 }: Props) {
   const [zoom, setZoom] = useState(1);
+  const { now } = useAppearance();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasHeight, setCanvasHeight] = useState(600);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [viewportLeft, setViewportLeft] = useState(0);
+  const previousView = useRef<{
+    width: number; padding: number; minDate: number; range: number; viewportWidth: number; scrollLeft: number;
+  } | null>(null);
+  const [photoHeights, setPhotoHeights] = useState<Map<string, number>>(new Map());
 
   const snapshots = useRef(new Map<string, NodeSnapshot>());
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [leaving, setLeaving] = useState<NodeSnapshot[]>([]);
   const [expandedDays, setExpandedDays] = useState<Set<string>>(new Set());
+
+  function selectItem(item: TimelineItem) {
+    if (exportSelection) {
+      if (item.type === "photo") exportSelection.onToggle(item.id);
+    } else {
+      onSelect(selectedItem?.id === item.id ? null : item);
+    }
+  }
 
   function toggleDay(key: string) {
     setExpandedDays((currentDays) => {
@@ -173,10 +201,15 @@ export function HorizontalTimeline({
 
     if (!el) return;
 
-    const observer = new ResizeObserver(() => setCanvasHeight(el.clientHeight));
+    const update = () => {
+      setCanvasHeight(el.clientHeight);
+      setViewportWidth(scrollRef.current?.clientWidth ?? 0);
+    };
+    const observer = new ResizeObserver(update);
 
     observer.observe(el);
-    setCanvasHeight(el.clientHeight);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    update();
 
     return () => observer.disconnect();
   }, [items.length]);
@@ -224,8 +257,8 @@ export function HorizontalTimeline({
     };
 
     const onWheel = (e: WheelEvent) => {
-      // Let a scrollable details card scroll itself instead of moving the timeline.
-      const card = (e.target as HTMLElement).closest?.(".details-card") as HTMLElement | null;
+      // Expanded photo bundles must scroll too, so every image remains selectable.
+      const card = (e.target as HTMLElement).closest?.(".details-card, .bundle-rows-expanded") as HTMLElement | null;
 
       if (card && card.scrollHeight > card.clientHeight) {
         // Scrolled by hand: the browser blocks native scrolling once a gesture began on the timeline.
@@ -245,7 +278,7 @@ export function HorizontalTimeline({
         setZoom((z) =>
           delta < 0
             ? Math.min(z * 1.1, 10)
-            : Math.max(z / 1.1, 0.25)
+            : Math.max(z / 1.1, Math.max(el.clientWidth, 600) / BASE_WIDTH)
         );
 
         return;
@@ -267,12 +300,14 @@ export function HorizontalTimeline({
     };
   }, [items.length]);
 
-  const width = BASE_WIDTH * zoom;
+  const minZoom = Math.max(viewportWidth, 600) / BASE_WIDTH;
+  const width = BASE_WIDTH * Math.max(zoom, minZoom);
+  const canvasPadding = Math.min(CANVAS_PADDING, width * 0.15);
 
   // Today is included so the marker always falls inside the canvas.
   const dates = [
     ...items.map((item) => item.timestamp.getTime()),
-    Date.now(),
+    now.getTime(),
   ];
 
   const minDate = Math.min(...dates);
@@ -283,12 +318,32 @@ export function HorizontalTimeline({
   const getPosition = (date: Date) => {
     return (
       ((date.getTime() - minDate) / range) *
-        (width - CANVAS_PADDING * 2) +
-      CANVAS_PADDING
+        (width - canvasPadding * 2) +
+      canvasPadding
     );
   };
 
-  const msPerPx = range / (width - CANVAS_PADDING * 2);
+  const msPerPx = range / (width - canvasPadding * 2);
+
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll || !viewportWidth || !items.length) return;
+
+    const previous = previousView.current;
+    const latestPhoto = items.filter((item) => item.type === "photo")
+      .reduce<TimelineItem | null>((latest, item) =>
+        !latest || item.timestamp > latest.timestamp ? item : latest, null);
+    // Preserve the date under the viewport center when zooming or resizing.
+    const focus = previous
+      ? previous.minDate + (
+          (previous.scrollLeft + previous.viewportWidth / 2 - previous.padding) /
+          (previous.width - previous.padding * 2)
+        ) * previous.range
+      : (latestPhoto?.timestamp ?? now).getTime();
+    scroll.scrollLeft = getPosition(new Date(focus)) - viewportWidth / 2;
+    previousView.current = { width, padding: canvasPadding, minDate, range, viewportWidth, scrollLeft: scroll.scrollLeft };
+    setViewportLeft(scroll.scrollLeft);
+  }, [width, canvasPadding, minDate, range, viewportWidth, items.length, selectedItem?.id]);
 
   // Items from the same day share one card so they cannot pile up.
   const days = new Map<string, TimelineItem[]>();
@@ -308,7 +363,9 @@ export function HorizontalTimeline({
         ? {
             id: list[0].id,
             left: getPosition(list[0].timestamp),
-            height: itemHeight(list[0], dense),
+            height: list[0].type === "photo"
+              ? photoHeights.get(photoHeightKey(list[0].id, dense)) ?? itemHeight(list[0], dense)
+              : itemHeight(list[0], dense),
             width: isCompact(list[0]) ? COMPACT_WIDTH : undefined,
             item: list[0],
           }
@@ -337,6 +394,47 @@ export function HorizontalTimeline({
     entries = makeEntries(true);
     layout = runLayout(entries);
   }
+
+  useEffect(() => {
+    setPhotoHeights((current) => current.size === 0 ? current : new Map());
+  }, [items, canvasHeight]);
+
+  // Actual card heights account for wrapped target names and responsive preview sizes.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+
+    if (!canvas) return;
+
+    const observer = new ResizeObserver((entries) => {
+      const measurements = entries.flatMap(({ target }) => {
+        if (!(target instanceof HTMLElement)) return [];
+
+        const id = target.dataset.timelinePhotoId;
+        const height = Math.ceil(target.getBoundingClientRect().height);
+
+        return id !== undefined && height > 0 ? [{ key: photoHeightKey(id, dense), height }] : [];
+      });
+
+      setPhotoHeights((current) => {
+        let next = current;
+
+        for (const { key, height } of measurements) {
+          if (next.get(key) === height) continue;
+
+          if (next === current) next = new Map(current);
+          next.set(key, height);
+        }
+
+        return next;
+      });
+    });
+
+    canvas
+      .querySelectorAll(".timeline-node-photo:not(.timeline-node-leaving) .node-card[data-timeline-photo-id]")
+      .forEach((card) => observer.observe(card));
+
+    return () => observer.disconnect();
+  }, [items, dense, selectedItem?.id, canvasHeight]);
 
   const placements = layout.placements;
 
@@ -399,7 +497,7 @@ export function HorizontalTimeline({
   // axis first, then spreads sideways, and only then scrolls.
   const bound = canvasHeight / 2 - 8;
   const view = scrollRef.current;
-  const viewLeft = view?.scrollLeft ?? 0;
+  const viewLeft = selectedItem ? viewportLeft : view?.scrollLeft ?? 0;
   const viewWidth = view?.clientWidth ?? width;
 
   let expanded: {
@@ -416,7 +514,8 @@ export function HorizontalTimeline({
   if (selectedItem && selectedNode) {
     const maxWidth = viewWidth - 24;
     const wide = estimateCardHeight(selectedItem, false) > bound * 2 && maxWidth >= 480;
-    const cardWidth = Math.min(wide ? EXPANDED_WIDE : EXPANDED_WIDTH, maxWidth);
+    const regularWidth = isPortraitPhoto(selectedItem) ? EXPANDED_PORTRAIT_WIDTH : EXPANDED_WIDTH;
+    const cardWidth = Math.min(wide ? EXPANDED_WIDE : regularWidth, maxWidth);
     const measuredHeight = measured && measured.id === selectedItem.id ? measured.height : null;
     const height = Math.min(measuredHeight ?? estimateCardHeight(selectedItem, wide), bound * 2);
 
@@ -466,8 +565,8 @@ export function HorizontalTimeline({
   const ticks =
     items.length > 0
       ? getTicks(
-          minDate - CANVAS_PADDING * msPerPx,
-          minDate + (width - CANVAS_PADDING) * msPerPx,
+          minDate - canvasPadding * msPerPx,
+          minDate + (width - canvasPadding) * msPerPx,
           DAY_MS / msPerPx
         )
       : [];
@@ -478,12 +577,21 @@ export function HorizontalTimeline({
   const moonMarkers =
     items.length > 0 && pxPerDay >= 1
       ? moonQuarters(
-          minDate - CANVAS_PADDING * msPerPx,
-          minDate + (width - CANVAS_PADDING) * msPerPx
+          minDate - canvasPadding * msPerPx,
+          minDate + (width - canvasPadding) * msPerPx
         ).filter((m) => pxPerDay >= 3 || m.quarter % 2 === 0)
       : [];
 
-  const moonNow = moonStatus(new Date());
+  const moonNow = moonStatus(now);
+
+  function jumpTo(date: Date) {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    scroll.scrollTo({
+      left: getPosition(date) - scroll.clientWidth / 2,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }
 
   if (items.length === 0) {
     return (
@@ -498,10 +606,37 @@ export function HorizontalTimeline({
 
   return (
     <section className="timeline-wrapper">
+      <DaylightSky />
+      <div className="timeline-navigation" role="group" aria-label="Timeline navigation">
+        <strong className="timeline-range">
+          {new Date(minDate).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
+          {" \u2014 "}
+          {new Date(maxDate).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
+        </strong>
+        <div className="timeline-jumps">
+          <button onClick={() => setZoom(minZoom)}>Overview</button>
+          <button onClick={() => jumpTo(new Date(Math.min(...items.map((item) => item.timestamp.getTime()))))}>First</button>
+          <button onClick={() => jumpTo(now)}>Today</button>
+          <button onClick={() => jumpTo(new Date(Math.max(...items.map((item) => item.timestamp.getTime()))))}>Latest</button>
+        </div>
+        <label className="timeline-zoom">
+          Zoom
+          <input type="range" min={minZoom} max="10" step="any" value={Math.max(zoom, minZoom)}
+            onChange={(event) => setZoom(Number(event.target.value))} />
+          <output>{Math.max(zoom, minZoom).toFixed(1)}x</output>
+        </label>
+      </div>
 
       <div
         className="timeline-scroll"
         ref={scrollRef}
+        onScroll={(event) => {
+          if (previousView.current) previousView.current.scrollLeft = event.currentTarget.scrollLeft;
+          if (selectedItem) setViewportLeft(event.currentTarget.scrollLeft);
+        }}
+        tabIndex={0}
+        role="region"
+        aria-label="Observation timeline. Use left and right arrow keys to scroll."
       >
         <div
           className="timeline-canvas"
@@ -510,11 +645,6 @@ export function HorizontalTimeline({
             width,
           }}
         >
-          <div className="timeline-legend">
-            <span><i className="legend-dot photo" /> Photos</span>
-            <span><i className="legend-dot event" /> Events</span>
-          </div>
-
           <div className="timeline-axis" />
 
           {ticks.map((tick) => (
@@ -542,11 +672,11 @@ export function HorizontalTimeline({
           <div
             className="today-marker"
             style={{
-              left: getPosition(new Date()),
+              left: getPosition(now),
             }}
           >
             <span className="today-label">
-              TODAY · {new Date().toLocaleDateString(undefined, {
+              TODAY · {now.toLocaleDateString(undefined, {
                 day: "numeric",
                 month: "short",
               })}
@@ -569,10 +699,9 @@ export function HorizontalTimeline({
                 connectorLength={node.connector}
                 expanded={expandedDays.has(node.bundle.key)}
                 selectedId={selectedItem?.id}
+                exportSelection={exportSelection}
                 onToggleExpand={() => toggleDay(node.bundle!.key)}
-                onSelect={(item) =>
-                  onSelect(selectedItem?.id === item.id ? null : item)
-                }
+                onSelect={selectItem}
               />
             ) : (
               <TimelineNode
@@ -584,9 +713,8 @@ export function HorizontalTimeline({
                 selected={selectedItem?.id === node.id}
                 compact={isCompact(node.item!)}
                 dense={dense}
-                onClick={() =>
-                  onSelect(selectedItem?.id === node.id ? null : node.item!)
-                }
+                exportSelection={exportSelection}
+                onClick={() => selectItem(node.item!)}
               />
             )
           )}
@@ -660,6 +788,13 @@ export function HorizontalTimeline({
             </div>
           )}
         </div>
+      </div>
+      <div className="timeline-footer">
+        <div className="timeline-legend">
+          <span><i className="legend-dot photo" /> Photos</span>
+          {!exportSelection && <span><i className="legend-dot event" /> Events</span>}
+        </div>
+        <span className="timeline-navigation-hint">Scroll to explore · Shift + scroll to zoom</span>
       </div>
     </section>
   );

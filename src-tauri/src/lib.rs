@@ -10,6 +10,7 @@ mod models;
 mod photo_repository;
 mod photo_event_repository;
 mod image_service;
+mod survey_preview;
 mod settings_repository;
 mod target_repository;
 mod solve_service;
@@ -59,6 +60,11 @@ async fn open_image_window(
 #[tauri::command]
 async fn get_catalog() -> Result<Vec<catalog_service::CatalogObject>, String> {
     catalog_service::get_catalog().await
+}
+
+#[tauri::command]
+async fn refresh_catalog() -> Result<Vec<catalog_service::CatalogObject>, String> {
+    catalog_service::refresh_catalog().await
 }
 
 #[tauri::command]
@@ -392,6 +398,7 @@ pub fn run() {
                 refresh_photo_metadata,
                 open_image_window,
                 get_catalog,
+                refresh_catalog,
                 fetch_weather,
                 get_setups,
                 create_setup,
@@ -422,7 +429,11 @@ pub fn run() {
                 get_favorite_event_ids,
                 set_event_favorite,
                 image_service::load_image,
+                image_service::load_export_image,
                 image_service::load_thumbnail,
+                survey_preview::get_cached_survey_preview,
+                survey_preview::delete_cached_survey_preview,
+                survey_preview::download_survey_preview,
                 image_service::write_binary_file            ]
         )
         .run(tauri::generate_context!())

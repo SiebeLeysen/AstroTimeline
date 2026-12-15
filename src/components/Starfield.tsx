@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { DaylightSky } from "./DaylightSky";
 import {
   drawSkyObject,
   makeSkyObject,
@@ -241,8 +242,9 @@ export default function Starfield() {
   }, []);
 
   return (
-    <div className="starfield">
+    <div className="starfield" aria-hidden="true">
       <canvas ref={canvasRef} />
+      <DaylightSky />
     </div>
   );
 }

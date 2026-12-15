@@ -1,0 +1,349 @@
+import { catalogDesignationKey } from "../astronomy/catalogNames";
+
+export interface ReferencePhoto {
+  url: string;
+  fileUrl: string;
+  author: string;
+  license: string;
+  licenseUrl: string | null;
+}
+
+export interface ReferenceTarget {
+  name: string;
+  commonName: string;
+  kind?: string;
+}
+
+interface PendingReference {
+  promise: Promise<ReferencePhoto[]>;
+  resolve: (photos: ReferencePhoto[]) => void;
+  reject: (error: unknown) => void;
+  controller: AbortController;
+  consumers: number;
+  started: boolean;
+  finished: boolean;
+  key: string;
+  target: ReferenceTarget;
+  categories: string[];
+}
+
+const cache = new Map<string, ReferencePhoto[]>();
+const pending = new Map<string, PendingReference>();
+const queue: PendingReference[] = [];
+const MAX_CACHE = 100;
+const MAX_ACTIVE = 2;
+const TIMEOUT_MS = 5000;
+let active = 0;
+
+function categoryName(name: string) {
+  const cleaned = name.trim().replace(/\s+/g, " ");
+  return cleaned.length <= 100 && /^[\p{L}\p{N} ()'._+-]+$/u.test(cleaned)
+    ? cleaned
+    : null;
+}
+
+export function referenceCategories(target: ReferenceTarget): string[] {
+  const designation = catalogDesignationKey(target.name);
+  const match = designation?.match(/^(NGC|IC|M|C)(\d+[A-Z]?)$/);
+  const category = match && categoryName(
+    `${match[1] === "M" ? "Messier" : match[1] === "C" ? "Caldwell" : match[1]} ${match[2]}`,
+  );
+  const common = categoryName(target.commonName);
+  const qualifier = /cluster/i.test(target.kind ?? "") ? "star cluster"
+    : /galaxy/i.test(target.kind ?? "") ? "galaxy"
+      : /nebula/i.test(target.kind ?? "") ? "nebula" : "";
+  const qualified = common && qualifier && !/\b(?:galaxy|nebula|cluster)\b/i.test(common)
+    ? categoryName(`${common} (${qualifier})`) : null;
+  const preferred = match?.[1] === "M"
+    ? [common, qualified, category] : [category, common, qualified];
+  return [...new Set(preferred.filter((value): value is string => Boolean(value)))];
+}
+
+function object(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function text(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const content = /[<&]/.test(value)
+    ? new DOMParser().parseFromString(value, "text/html").body.textContent ?? ""
+    : value;
+  return content.replace(/\s+/g, " ").trim();
+}
+
+function metadataValue(metadata: Record<string, unknown>, key: string): string {
+  return text(object(metadata[key])?.value);
+}
+
+function trustedUrl(value: unknown, hosts: readonly string[]): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && hosts.includes(url.hostname) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function titleMatches(title: string, target: ReferenceTarget): boolean {
+  const designation = catalogDesignationKey(target.name);
+  const match = designation?.match(/^(NGC|IC|M|C)(\d+)([A-Z]?)$/);
+  if (match) {
+    const prefix = match[1] === "M" ? "(?:M|Messier)" : match[1] === "C" ? "(?:C|Caldwell)" : match[1];
+    const expression = new RegExp(`(?:^|[^a-z0-9])${prefix}[\\s_-]*0*${match[2]}${match[3]}(?![a-z0-9])`, "i");
+    if (expression.test(title)) return true;
+  }
+
+  const normalise = (value: string) =>
+    value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const common = normalise(target.commonName);
+  return common !== "" && ` ${normalise(title)} `.includes(` ${common} `);
+}
+
+function photoFromPage(page: unknown, target: ReferenceTarget, requireColourEvidence: boolean): ReferencePhoto | null {
+  const item = object(page);
+  if (!item || typeof item.title !== "string" || !titleMatches(item.title, target) ||
+      !Array.isArray(item.imageinfo)) return null;
+  const info = object(item.imageinfo[0]);
+  const metadata = info && object(info.extmetadata);
+  if (!info || !metadata || typeof info.width !== "number" || info.width < 96 ||
+      typeof info.height !== "number" || info.height < 96 ||
+      !["image/jpeg", "image/png", "image/tiff", "image/webp"].includes(String(info.mime))) return null;
+
+  const description = metadataValue(metadata, "ImageDescription");
+  const unsuitableTitle = /\b(?:infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
+  const unsuitableDescription = /\b(?:false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
+  const mentionsInfrared = /\b(?:infrared|infrarouge|nircam|near[\s-]?ir|mid[\s-]?ir|spitzer|wise|2mass)\b/i;
+  const opticalChannels = /\b(?:assembled|generated|made|produced) from (?:the )?red,? green,? (?:and )?blue\b/i;
+  const author = metadataValue(metadata, "Attribution") || metadataValue(metadata, "Artist");
+  const colourEvidence = /\b(?:l?rgb|true[\s-]?colou?r|natural[\s-]?colou?r|visible light|optical (?:image|photograph)|colou?r(?:s|ed|ful)?)\b/i;
+  if (unsuitableTitle.test(item.title) || unsuitableDescription.test(`${description} ${author}`) ||
+      (requireColourEvidence && !colourEvidence.test(`${item.title} ${description}`)) ||
+      (mentionsInfrared.test(description) && !opticalChannels.test(description))) return null;
+
+  const license = metadataValue(metadata, "LicenseShortName");
+  const publicDomain = license === "Public domain" || license === "CC0";
+  if (!publicDomain && !/^CC BY(?:-SA)? (?:1\.0|2\.0|2\.5|3\.0|4\.0)$/.test(license)) return null;
+
+  const fileUrl = trustedUrl(info.descriptionurl, ["commons.wikimedia.org"]);
+  const url = trustedUrl(info.thumburl, ["thumb.wikimedia.org", "upload.wikimedia.org"]);
+  const licenseUrl = trustedUrl(object(metadata.LicenseUrl)?.value, ["creativecommons.org"]);
+  if (!url || !fileUrl || (!publicDomain && (!author || !licenseUrl)) || author.length > 100) return null;
+  if (!publicDomain && licenseUrl) {
+    const version = license.match(/(\d\.\d)$/)?.[1];
+    const kind = license.startsWith("CC BY-SA") ? "by-sa" : "by";
+    const expected = `/licenses/${kind}/${version}`;
+    const path = new URL(licenseUrl).pathname.replace(/\/$/, "");
+    if (path !== expected && !path.startsWith(`${expected}/deed`)) return null;
+  }
+
+  return { url, fileUrl, author, license, licenseUrl };
+}
+
+export function referencePhotosFromResponse(
+  response: unknown,
+  target: ReferenceTarget,
+  requireColourEvidence = false,
+): ReferencePhoto[] {
+  const root = object(response);
+  if (!root) throw new Error("Invalid Wikimedia Commons response");
+  const apiError = object(root.error);
+  if (apiError) throw new Error(`Wikimedia Commons error: ${text(apiError.info) || text(apiError.code)}`);
+  if (root.query === undefined && "batchcomplete" in root) return [];
+  const query = object(root.query);
+  if (!query) throw new Error("Invalid Wikimedia Commons query result");
+  if (query.pages === undefined) return [];
+  const pages = object(query.pages);
+  if (!pages) throw new Error("Invalid Wikimedia Commons image results");
+
+  return Object.values(pages)
+    .sort((a, b) => {
+      const aIndex = object(a)?.index;
+      const bIndex = object(b)?.index;
+      return (typeof aIndex === "number" ? aIndex : Infinity) -
+        (typeof bIndex === "number" ? bIndex : Infinity);
+    })
+    .map((page) => photoFromPage(page, target, requireColourEvidence))
+    .filter((photo): photo is ReferencePhoto => photo !== null);
+}
+
+async function searchCategory(
+  category: string,
+  target: ReferenceTarget,
+  signal: AbortSignal,
+  requireColourEvidence: boolean,
+) {
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({
+    action: "query",
+    generator: "search",
+    gsrsearch: `incategory:"${category}"${requireColourEvidence ? "" : " RGB"}`,
+    gsrnamespace: "6",
+    gsrlimit: "10",
+    prop: "imageinfo",
+    iiprop: "url|size|mime|extmetadata",
+    iiurlwidth: "250",
+    origin: "*",
+    format: "json",
+  }).toString();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(url, {
+      signal,
+      referrerPolicy: "no-referrer",
+      headers: { "Api-User-Agent": "AstroTimeline/1.0.1 (https://github.com/SiebeLeysen/AstroTimeline)" },
+    });
+    if (response.ok) {
+      const data: unknown = await response.json();
+      return referencePhotosFromResponse(data, target, requireColourEvidence);
+    }
+    if (response.status !== 429 || attempt > 0) {
+      throw new Error(`Wikimedia Commons returned HTTP ${response.status}`);
+    }
+    const retryAfter = Number(response.headers.get("retry-after") ?? "1");
+    if (!Number.isFinite(retryAfter) || retryAfter > 2) {
+      throw new Error(`Wikimedia Commons rate limited the reference photo lookup`);
+    }
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, Math.max(retryAfter, 1) * 1000);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Reference photo no longer needed", "AbortError"));
+      };
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  throw new Error("Wikimedia Commons reference photo lookup failed");
+}
+
+async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    entry.controller.abort();
+  }, TIMEOUT_MS);
+  try {
+    const errors: string[] = [];
+    let categories = entry.categories;
+    for (const requireColourEvidence of [false, true]) {
+      const emptyCategories: string[] = [];
+      for (const category of categories) {
+        try {
+          const found = await searchCategory(category, entry.target, entry.controller.signal, requireColourEvidence);
+          if (entry.controller.signal.aborted) {
+            if (timedOut) throw new Error("Wikimedia Commons reference photo lookup timed out");
+            throw new DOMException("Reference photo no longer needed", "AbortError");
+          }
+          const photos = found.filter((photo, index) =>
+            found.findIndex((other) => other.url === photo.url) === index);
+          if (photos.length) {
+            if (errors.length) console.warn("Some reference photo searches failed:", errors.join("; "));
+            return photos.slice(0, 5);
+          }
+          emptyCategories.push(category);
+        } catch (error) {
+          if (entry.controller.signal.aborted) {
+            if (timedOut) throw new Error("Wikimedia Commons reference photo lookup timed out");
+            throw new DOMException("Reference photo no longer needed", "AbortError");
+          }
+          errors.push(String(error));
+        }
+      }
+      categories = emptyCategories;
+    }
+    if (errors.length) throw new Error(`Could not find a reference photo: ${errors.join("; ")}`);
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function drainQueue() {
+  while (active < MAX_ACTIVE && queue.length) {
+    const entry = queue.shift();
+    if (!entry) return;
+    entry.started = true;
+    active++;
+    const complete = () => {
+      entry.finished = true;
+      if (pending.get(entry.key) === entry) pending.delete(entry.key);
+    };
+    void findPhotos(entry).then(
+      (photos) => {
+        cache.delete(entry.key);
+        cache.set(entry.key, photos);
+        if (cache.size > MAX_CACHE) {
+          const oldest = cache.keys().next().value;
+          if (oldest !== undefined) cache.delete(oldest);
+        }
+        complete();
+        entry.resolve(photos);
+      },
+      (error) => {
+        complete();
+        entry.reject(error);
+      },
+    ).finally(() => {
+      active--;
+      drainQueue();
+    });
+  }
+}
+
+export function acquireReferencePhotos(target: ReferenceTarget) {
+  const categories = referenceCategories(target);
+  if (categories.length === 0) return { promise: Promise.resolve([]), release() {} };
+  const key = JSON.stringify([target.name, target.commonName, categories]);
+  const cached = cache.get(key);
+  if (cached) {
+    cache.delete(key);
+    cache.set(key, cached);
+    return { promise: Promise.resolve(cached), release() {} };
+  }
+
+  let entry = pending.get(key);
+  if (!entry) {
+    let resolve!: (photos: ReferencePhoto[]) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<ReferencePhoto[]>((onResolve, onReject) => {
+      resolve = onResolve;
+      reject = onReject;
+    });
+    entry = {
+      promise, resolve, reject, controller: new AbortController(), consumers: 0,
+      started: false, finished: false, key, target, categories,
+    };
+    pending.set(key, entry);
+    queue.push(entry);
+    drainQueue();
+  }
+
+  const current = entry;
+  current.consumers++;
+  let released = false;
+  return {
+    promise: current.promise,
+    release() {
+      if (released) return;
+      released = true;
+      current.consumers--;
+      queueMicrotask(() => {
+        if (current.consumers !== 0 || current.finished) return;
+        if (pending.get(key) === current) pending.delete(key);
+        if (current.started) {
+          current.controller.abort();
+        } else {
+          const index = queue.indexOf(current);
+          if (index >= 0) queue.splice(index, 1);
+          current.finished = true;
+          current.reject(new DOMException("Reference photo no longer needed", "AbortError"));
+        }
+      });
+    },
+  };
+}

@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import { after, beforeEach, test } from "node:test";
+import { createServer } from "vite";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const server = await createServer({
+  server: { middlewareMode: true },
+  appType: "custom",
+});
+after(() => server.close());
+
+const { renderTimelineExport, saveTimelineExport, sortExportItems, timelineExportKey, timelineExportSignature } =
+  await server.ssrLoadModule("/src/services/timelineExport.ts");
+const { timelineFilterKey } =
+  await server.ssrLoadModule("/src/components/timeline/filters.ts");
+const { TimelineExportDialog } =
+  await server.ssrLoadModule("/src/components/timeline/TimelineExportDialog.tsx");
+const { TimelineNode } =
+  await server.ssrLoadModule("/src/components/timeline/TimelineNode.tsx");
+const { TimelineBundleNode } =
+  await server.ssrLoadModule("/src/components/timeline/TimelineBundleNode.tsx");
+
+const options = { scale: 2, orientation: "vertical", dates: true, descriptions: false };
+const photo = (id, date = "2025-01-02") => ({
+  id, type: "photo", title: `Target ${id}`, timestamp: new Date(date),
+  filePath: `${id}.tiff`, description: "Example notes",
+});
+const event = (id) => ({
+  id, type: "event", title: `Event ${id}`, timestamp: new Date("2025-01-01"),
+  kind: "custom",
+});
+
+let calls;
+let texts;
+let drawings;
+let canvas;
+let lines;
+let markers;
+let imageSizes;
+let panels;
+
+beforeEach(() => {
+  calls = [];
+  texts = [];
+  drawings = [];
+  lines = [];
+  markers = [];
+  imageSizes = {};
+  panels = [];
+  const ctx = {
+    measureText: (text) => ({ width: [...text].length * 14 }),
+    scale() {}, fillRect: (x, y, w, h) => panels.push({ x, y, w, h }),
+    beginPath() {}, moveTo: (x, y) => lines.push(["from", x, y]),
+    lineTo: (x, y) => lines.push(["to", x, y]),
+    stroke() {}, arc: (x, y) => markers.push([x, y]), fill() {},
+    fillText: (text) => texts.push(text),
+    drawImage: (_img, x, y, w, h) => drawings.push({ x, y, w, h }),
+  };
+  canvas = {
+    width: 0, height: 0, getContext: () => ctx,
+    toBlob(callback, type) {
+      callback(new Blob([JSON.stringify({ width: this.width, height: this.height })], { type }));
+    },
+  };
+  globalThis.document = { createElement: () => canvas };
+  globalThis.Image = class {
+    naturalWidth = 1200;
+    naturalHeight = 800;
+    set src(value) {
+      if (value) {
+        const size = imageSizes[value.split(",")[1]];
+        if (size) [this.naturalWidth, this.naturalHeight] = size;
+        queueMicrotask(() => this.onload());
+      }
+    }
+  };
+  globalThis.window = {
+    __TAURI_INTERNALS__: {
+      invoke: async (command, args) => {
+        calls.push({ command, args });
+        if (command === "load_export_image") return args.path;
+        if (command === "plugin:dialog|save") return null;
+        throw new Error(`Unexpected command: ${command}`);
+      },
+    },
+  };
+});
+
+test("sorts chronologically without mutating input and namespaces IDs", () => {
+  const input = [photo("same"), event("same")];
+  assert.deepEqual(sortExportItems(input).map(timelineExportKey), ["event:same", "photo:same"]);
+  assert.equal(input[0].type, "photo");
+  assert.equal(timelineFilterKey(input[0]), "photo");
+  assert.equal(timelineFilterKey(input[1]), "custom");
+});
+
+test("export signatures change with photo details but ignore non-photo items", () => {
+  const original = photo("a");
+  const signature = timelineExportSignature([original]);
+  assert.equal(timelineExportSignature([original, event("b")]), signature);
+
+  for (const change of [
+    { title: "Orion Nebula" },
+    { timestamp: new Date("2025-02-01") },
+    { filePath: "other.tiff" },
+    { description: "Different notes" },
+  ]) {
+    assert.notEqual(timelineExportSignature([{ ...original, ...change }]), signature);
+  }
+});
+
+test("dialog only configures the photos chosen on the timeline", () => {
+  const markup = renderToStaticMarkup(createElement(TimelineExportDialog, {
+    items: [photo("a"), photo("b"), event("custom"), { ...event("planned"), planned: true }],
+    onClose() {},
+  }));
+  const checkboxStates = [...markup.matchAll(/<input\b([^>]*type="checkbox"[^>]*)>/g)]
+    .map((match) => match[1].includes('checked=""'));
+  assert.deepEqual(checkboxStates, [true, false]);
+  assert.match(markup.replace(/<[^>]*>/g, ""), /2 selected photos/);
+  assert.ok(!markup.includes("Event custom"));
+  assert.ok(!markup.includes("Event planned"));
+  assert.match(markup, /<button[^>]*disabled=""[^>]*>Save PNG/);
+  assert.match(markup, /<button[^>]*aria-label="Close export"[^>]*>/);
+  const radios = [...markup.matchAll(/<input\b([^>]*type="radio"[^>]*)>/g)]
+    .map((match) => ({
+      name: match[1].match(/name="([^"]+)"/)[1],
+      value: match[1].match(/value="([^"]+)"/)[1],
+      checked: match[1].includes('checked=""'),
+    }));
+  assert.deepEqual(radios, [
+    { name: "export-orientation", value: "horizontal", checked: true },
+    { name: "export-orientation", value: "vertical", checked: false },
+    { name: "export-resolution", value: "1", checked: false },
+    { name: "export-resolution", value: "2", checked: true },
+  ]);
+  assert.ok(!markup.includes("<select"));
+  assert.ok(markup.includes("Lossless PNG in both modes"));
+});
+
+test("timeline photos expose unchecked and checked export controls; events cannot be selected", () => {
+  const props = { item: photo("a"), left: 200, lane: "top", connectorLength: 36,
+    selected: false, onClick() {}, exportSelection: { selectedIds: new Set(), onToggle() {} } };
+  const unchecked = renderToStaticMarkup(createElement(TimelineNode, props));
+  assert.match(unchecked, /role="checkbox" aria-checked="false"/);
+  assert.match(unchecked, /tabindex="0"/);
+  const checked = renderToStaticMarkup(createElement(TimelineNode, {
+    ...props, exportSelection: { ...props.exportSelection, selectedIds: new Set(["a"]) },
+  }));
+  assert.match(checked, /aria-checked="true"/);
+  assert.match(checked, /export-checked/);
+  const nonPhoto = renderToStaticMarkup(createElement(TimelineNode, { ...props, item: event("a") }));
+  assert.ok(!nonPhoto.includes('role="checkbox"'));
+});
+
+test("same-day bundles expose individual selection and preserve collapsed-row expansion", () => {
+  const props = { items: [photo("a"), photo("b"), photo("c"), photo("d")], left: 200,
+    lane: "top", connectorLength: 36, expanded: false, onToggleExpand() {}, onSelect() {},
+    exportSelection: { selectedIds: new Set(["b", "d"]), onToggle() {} } };
+  const collapsed = renderToStaticMarkup(createElement(TimelineBundleNode, props));
+  assert.equal([...collapsed.matchAll(/role="checkbox"/g)].length, 3);
+  assert.match(collapsed, /\+1 more/);
+  const expanded = renderToStaticMarkup(createElement(TimelineBundleNode, { ...props, expanded: true }));
+  assert.equal([...expanded.matchAll(/role="checkbox"/g)].length, 4);
+  assert.equal([...expanded.matchAll(/aria-checked="true"/g)].length, 2);
+});
+
+test("renders a 3840px PNG from original files, in order, without cropping", async () => {
+  const progress = [];
+  const blob = await renderTimelineExport([photo("later", "2025-02-01"), event("excluded"), photo("first")], options,
+    (done, total) => progress.push([done, total]));
+  assert.equal(blob.type, "image/png");
+  const dimensions = JSON.parse(await blob.text());
+  assert.equal(dimensions.width, 3840);
+  assert.ok(dimensions.height > 1000 && dimensions.height < 16000);
+  assert.deepEqual(calls, ["first", "later"].map((id) => ({
+    command: "load_export_image", args: { path: `${id}.tiff`, size: 1456 },
+  })));
+  assert.ok(texts.indexOf("Target first") < texts.indexOf("Target later"));
+  assert.ok(!texts.includes("Event excluded"));
+  assert.equal(drawings.length, 2);
+  assert.ok(Math.abs(drawings[0].w / drawings[0].h - 1.5) < 0.00001);
+  assert.ok(drawings[0].x < 960 && drawings[1].x > 960);
+  assert.ok(drawings[0].y < drawings[1].y);
+  assert.deepEqual(lines[0], ["from", 960, 160]);
+  assert.equal(lines[1][1], 960, "continuous vertical spine");
+  assert.deepEqual(markers.map(([x]) => x), [960, 960]);
+  assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
+  assert.equal(canvas.width, 0, "releases canvas allocation");
+});
+
+test("horizontal export follows a left-to-right axis with tightly fitted portrait cards", async () => {
+  imageSizes = { "a.tiff": [800, 1200], "b.tiff": [600, 1400], "c.tiff": [1200, 800] };
+  const blob = await renderTimelineExport([photo("a"), photo("b"), photo("c")], {
+    ...options, orientation: "horizontal",
+  });
+  const { width, height } = JSON.parse(await blob.text());
+  assert.ok(width > height);
+  assert.equal(lines[0][2], lines[1][2], "axis is horizontal");
+  assert.ok(lines[1][1] > lines[0][1]);
+  assert.ok(markers[0][0] < markers[1][0] && markers[1][0] < markers[2][0]);
+  assert.equal(new Set(markers.map((marker) => marker[1])).size, 1);
+  assert.ok(drawings[0].y < markers[0][1] && drawings[1].y > markers[1][1]);
+  assert.equal(drawings[0].h, 640, "portrait fills its height rather than a landscape slot");
+  assert.ok(Math.abs(drawings[0].w / drawings[0].h - 2 / 3) < 0.00001);
+  for (let i = 0; i < drawings.length; i++) {
+    assert.ok(Math.abs(panels[i + 1].w - drawings[i].w - 32) < 0.00001, "only 16px side padding");
+    assert.equal(drawings[i].y - panels[i + 1].y, 16, "no empty image slot above photo");
+  }
+  assert.ok(panels[1].x + panels[1].w < panels[3].x, "same-lane cards do not overlap");
+});
+
+test("vertical mixed-aspect photos retain chronological markers and never overlap in one lane", async () => {
+  imageSizes = { "a.tiff": [200, 1600], "b.tiff": [1800, 100], "c.tiff": [600, 1200] };
+  await renderTimelineExport([photo("a"), photo("b"), photo("c")], options);
+  assert.ok(markers[0][1] < markers[1][1] && markers[1][1] < markers[2][1]);
+  assert.ok(panels[1].y + panels[1].h < panels[3].y);
+  for (let i = 0; i < drawings.length; i++) {
+    assert.equal(drawings[i].y - panels[i + 1].y, 16);
+    assert.ok(drawings[i].x >= panels[i + 1].x + 16);
+  }
+});
+
+test("high resolution doubles both PNG dimensions in either orientation", async () => {
+  for (const orientation of ["horizontal", "vertical"]) {
+    const items = [photo("a"), photo("b"), photo("c")];
+    const standard = JSON.parse(await (await renderTimelineExport(items, {
+      ...options, orientation, scale: 1,
+    })).text());
+    const high = JSON.parse(await (await renderTimelineExport(items, {
+      ...options, orientation, scale: 2,
+    })).text());
+    assert.ok(Math.abs(high.width - standard.width * 2) <= 1);
+    assert.ok(Math.abs(high.height - standard.height * 2) <= 1);
+  }
+});
+
+test("wraps full long target names, including unbroken names", async () => {
+  const title = "ABC".repeat(100);
+  await renderTimelineExport([{ ...photo("long"), title }, event("a"), event("b")], options);
+  assert.equal(texts.filter((text) => /^[ABC]+$/.test(text)).join(""), title);
+});
+
+test("date and description options control exported text", async () => {
+  await renderTimelineExport([photo("a")], { ...options, scale: 1, dates: false, descriptions: true });
+  assert.ok(texts.includes("Example notes"));
+  assert.ok(!texts.includes(new Date("2025-01-02").toLocaleDateString(undefined, {
+    year: "numeric", month: "short", day: "numeric",
+  })));
+});
+
+test("rejects empty selections and invalid dates before loading files, stops oversized exports early", async () => {
+  await assert.rejects(renderTimelineExport([], options), /Select at least one/);
+  await assert.rejects(renderTimelineExport([{ ...photo("bad"), timestamp: new Date("bad") }], options),
+    /invalid date/);
+  assert.equal(calls.length, 0);
+  await assert.rejects(renderTimelineExport(Array.from({ length: 200 }, (_, i) => photo(String(i))), options),
+    /too large/);
+  assert.ok(calls.length < 200);
+  assert.equal(canvas.width, 0);
+});
+
+test("enforces both-axis and pixel-area limits in either orientation and resolution", async () => {
+  const items = Array.from({ length: 200 }, (_, i) => photo(String(i)));
+  for (const orientation of ["vertical", "horizontal"]) {
+    for (const scale of [1, 2]) {
+      const blob = await renderTimelineExport(items.slice(0, 10), { ...options, orientation, scale });
+      const { width, height } = JSON.parse(await blob.text());
+      assert.ok(width <= 16000 && height <= 16000 && width * height <= 60_000_000);
+      await assert.rejects(renderTimelineExport(items, { ...options, orientation, scale }), /too large/);
+      assert.equal(canvas.width, 0);
+    }
+  }
+});
+
+test("checks the vertical high-resolution size boundary against actual output dimensions", async () => {
+  const items = Array.from({ length: 23 }, (_, i) => photo(String(i)));
+  const blob = await renderTimelineExport(items.slice(0, 22), options);
+  assert.deepEqual(JSON.parse(await blob.text()), { width: 3840, height: 15282 });
+  await assert.rejects(renderTimelineExport(items, options), /too large/);
+});
+
+test("non-photo objects are never exported, even with images or invalid dates", async () => {
+  await assert.rejects(renderTimelineExport([event("only")], options), /Select at least one photo/);
+  await renderTimelineExport([photo("a"), {
+    ...event("invalid"), timestamp: new Date("invalid"), filePath: "event.jpg", image: "event-image",
+  }], options);
+  assert.equal(drawings.length, 1);
+  assert.equal(calls.length, 1);
+  assert.ok(!texts.includes("Event invalid"));
+});
+
+test("never replaces missing originals with thumbnails or blank cards", async () => {
+  await assert.rejects(renderTimelineExport([{ ...photo("absent"), filePath: undefined }], options),
+    /No original file/);
+  window.__TAURI_INTERNALS__.invoke = async () => { throw new Error("File not found"); };
+  await assert.rejects(renderTimelineExport([photo("missing")], options), /Target missing.*File not found/);
+  assert.equal(canvas.width, 0);
+});
+
+test("surfaces canvas creation and PNG encoding failures", async () => {
+  canvas.getContext = () => null;
+  await assert.rejects(renderTimelineExport([photo("a")], options), /cannot create a canvas/);
+  canvas.getContext = () => ({
+    measureText: () => ({ width: 10 }), scale() {}, fillRect() {}, fillText() {},
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, arc() {}, fill() {}, drawImage() {},
+  });
+  canvas.toBlob = (callback) => callback(null);
+  await assert.rejects(renderTimelineExport([photo("a")], options), /Could not encode/);
+  assert.equal(canvas.width, 0);
+});
+
+test("cancelling native save does not write a file", async () => {
+  assert.equal(await saveTimelineExport(new Blob(["PNG"])), false);
+  assert.deepEqual(calls.map((call) => call.command), ["plugin:dialog|save"]);
+});
+
+test("writes the exact preview bytes and surfaces write errors", async () => {
+  globalThis.FileReader = class {
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((bytes) => {
+        this.result = `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+        this.onload();
+      });
+    }
+  };
+  window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    calls.push({ command, args });
+    if (command === "plugin:dialog|save") return "/exports/timeline.png";
+  };
+  assert.equal(await saveTimelineExport(new Blob(["exact preview"])), true);
+  assert.deepEqual(calls[1], {
+    command: "write_binary_file",
+    args: { path: "/exports/timeline.png", data: Buffer.from("exact preview").toString("base64") },
+  });
+  window.__TAURI_INTERNALS__.invoke = async (command) => {
+    if (command === "plugin:dialog|save") return "/exports/timeline.png";
+    throw new Error("Permission denied");
+  };
+  await assert.rejects(saveTimelineExport(new Blob(["PNG"])), /Permission denied/);
+});

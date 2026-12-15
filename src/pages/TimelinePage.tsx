@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { HorizontalTimeline }
   from "../components/timeline/HorizontalTimeline";
@@ -9,19 +9,17 @@ import { getTimelineItems }
 import { TimelineItem }
   from "../types/timeline";
 
-import { CelestialEventKind }
-  from "../services/astronomy/eventService";
+import {
+  hasCatalogDesignation,
+  withCommonTargetName,
+} from "../services/astronomy/catalogNames";
+import { useCatalogNames } from "../hooks/useCatalogNames";
+import { TimelineLoading } from "../components/timeline/TimelineLoading";
+import { CurrentSky } from "../components/CurrentSky";
 
-type FilterKey = "photo" | CelestialEventKind;
-
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: "photo", label: "Photos" },
-  { key: "eclipse", label: "Eclipses" },
-  { key: "meteor_shower", label: "Meteor showers" },
-  { key: "planet", label: "Planets" },
-  { key: "season", label: "Seasons" },
-  { key: "custom", label: "My events" },
-];
+import { FilterKey, TIMELINE_FILTERS, timelineFilterKey }
+  from "../components/timeline/filters";
+import { TimelineExportDialog } from "../components/timeline/TimelineExportDialog";
 
 const STORAGE_KEY = "timeline-hidden";
 
@@ -38,10 +36,6 @@ function loadHidden(): Set<FilterKey> {
   return new Set<FilterKey>();
 }
 
-function itemKey(item: TimelineItem): FilterKey {
-  return item.type === "photo" ? "photo" : (item.kind ?? "custom");
-}
-
 interface TimelinePageProps {
   selectedItem: TimelineItem | null;
 
@@ -54,7 +48,7 @@ interface TimelinePageProps {
 
   onToggleFavorite: () => void;
   onDeleteEvent: () => void;
-  onOpenImage: () => void;
+  onOpenImage: (item: TimelineItem) => void;
 }
 
 export function TimelinePage({
@@ -65,12 +59,46 @@ export function TimelinePage({
   onDeleteEvent,
   onOpenImage,
 }: TimelinePageProps) {
-  const [items, setItems] = useState<
+  const [timelineItems, setTimelineItems] = useState<
     TimelineItem[]
   >([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   const [hidden, setHidden] = useState<Set<FilterKey>>(loadHidden);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportMode, setExportMode] = useState(false);
+  const [exportIds, setExportIds] = useState<Set<string>>(new Set());
+  const { commonNames, loading: catalogLoading } = useCatalogNames(
+    timelineItems.some(hasCatalogDesignation),
+  );
+  const items = useMemo(
+    () => timelineItems.map((item) => withCommonTargetName(item, commonNames)),
+    [timelineItems, commonNames],
+  );
+  const displayedSelection = useMemo(
+    () => selectedItem ? withCommonTargetName(selectedItem, commonNames) : null,
+    [selectedItem, commonNames],
+  );
+  const photos = useMemo(() => items.filter((item) => item.type === "photo"), [items]);
+  const exportPhotos = photos.filter((item) => exportIds.has(item.id));
+
+  function startExport() {
+    setSelectedItem(null);
+    setExportIds(new Set());
+    setExportMode(true);
+  }
+
+  function toggleExportPhoto(id: string) {
+    setExportIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   function toggle(key: FilterKey) {
     setHidden((current) => {
@@ -88,37 +116,78 @@ export function TimelinePage({
   const counts = new Map<FilterKey, number>();
 
   for (const item of items) {
-    counts.set(itemKey(item), (counts.get(itemKey(item)) ?? 0) + 1);
+    counts.set(timelineFilterKey(item), (counts.get(timelineFilterKey(item)) ?? 0) + 1);
   }
 
-  const visibleItems = items.filter(
-    (item) =>
-      !hidden.has(itemKey(item)) &&
+  const visibleItems = useMemo(
+    () => items.filter((item) =>
+      !hidden.has(timelineFilterKey(item)) &&
       (item.type === "photo" || !favoritesOnly || item.favorite)
+    ),
+    [items, hidden, favoritesOnly],
   );
 
-  async function loadTimeline() {
-    const timeline =
-      await getTimelineItems();
-
-    setItems(timeline);
-  }
-
   useEffect(() => {
-    loadTimeline();
-  }, [version]);
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+
+    getTimelineItems()
+      .then((timeline) => {
+        if (active) setTimelineItems(timeline);
+      })
+      .catch((error) => {
+        console.error("Could not load timeline:", error);
+        if (active) setLoadError(String(error));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [version, reload]);
 
   return (
     <div className="timeline-page">
         <header className="header header-compact">
-        <h1>Timeline</h1>
+        <div>
+          <span className="eyebrow">Your observing journal</span>
+          <h1>Timeline</h1>
+          {!loading && !loadError && <p className="timeline-summary">
+            {photos.length} {photos.length === 1 ? "photo" : "photos"}
+            {" \u00b7 "}{items.length - photos.length} {items.length - photos.length === 1 ? "event" : "events"}
+          </p>}
+        </div>
+        <button className="close-button timeline-export-trigger" disabled={loading || !photos.length}
+          hidden={exportMode} onClick={startExport}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5" />
+          </svg>
+          Export
+        </button>
         </header>
 
-        <div className="timeline-filters">
-          {FILTERS.map((f) => (
+        <CurrentSky />
+
+        {exportMode ? (
+          <div className="timeline-export-toolbar">
+            <span>Select photos on the timeline <strong>{exportPhotos.length} selected</strong></span>
+            <button className="close-button" onClick={() => setExportIds(new Set(photos.map((item) => item.id)))}>
+              Select all
+            </button>
+            <button className="close-button" onClick={() => setExportIds(new Set())}>Deselect all</button>
+            <button className="close-button" disabled={!exportPhotos.length} onClick={() => setExportOpen(true)}>
+              Preview export
+            </button>
+            <button className="close-button" onClick={() => setExportMode(false)}>Cancel</button>
+          </div>
+        ) : <div className="timeline-filters">
+          {TIMELINE_FILTERS.map((f) => (
             <button
               key={f.key}
               className={`filter-chip ${f.key === "photo" ? "photo" : "event"} ${hidden.has(f.key) ? "" : "active"}`}
+              aria-pressed={!hidden.has(f.key)}
               onClick={() => toggle(f.key)}
             >
               {f.label}
@@ -128,20 +197,34 @@ export function TimelinePage({
 
           <button
             className={`filter-chip favorites ${favoritesOnly ? "active" : ""}`}
+            aria-pressed={favoritesOnly}
             onClick={() => setFavoritesOnly((v) => !v)}
           >
             {"\u2605"} Favorite events only
           </button>
-        </div>
+        </div>}
 
-        <HorizontalTimeline
-        items={visibleItems}
-        selectedItem={selectedItem}
+        <div className="timeline-load-status" role="status" aria-live="polite">
+          {loading ? "Loading timeline photos and events..." : catalogLoading ? "Loading target names..." : ""}
+        </div>
+        {loadError && (
+          <div className="timeline-load-error" role="alert">
+            <span>Could not load the timeline: {loadError}</span>
+            <button className="close-button" onClick={() => setReload((value) => value + 1)}>Retry</button>
+          </div>
+        )}
+        {loading && timelineItems.length === 0 ? <TimelineLoading /> : (
+        (timelineItems.length > 0 || !loadError) && <HorizontalTimeline
+        items={exportMode ? photos : visibleItems}
+        selectedItem={exportMode ? null : displayedSelection}
+        exportSelection={exportMode ? { selectedIds: exportIds, onToggle: toggleExportPhoto } : undefined}
         onSelect={setSelectedItem}
         onToggleFavorite={onToggleFavorite}
         onDeleteEvent={onDeleteEvent}
-        onOpenImage={onOpenImage}
+        onOpenImage={() => displayedSelection && onOpenImage(displayedSelection)}
         />
+        )}
+        {exportOpen && <TimelineExportDialog items={exportPhotos} onClose={() => setExportOpen(false)} />}
     </div>
     );
 }

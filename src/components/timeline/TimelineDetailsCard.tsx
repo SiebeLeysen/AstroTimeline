@@ -1,6 +1,7 @@
 import { TimelineItem } from "../../types/timeline";
 import { VisibilityBadge } from "../VisibilityBadge";
 import { FavoriteStar } from "../FavoriteStar";
+import { isPortraitPhoto } from "./photoLayout";
 import {
   formatEventDate,
   formatEventTime,
@@ -28,7 +29,7 @@ export function TimelineDetailsCard({
 }: Props) {
   return (
     <div
-      className={`details-card ${wide ? "details-card-wide" : ""} ${item.type === "photo" ? "photo-card" : "event-card"}`}
+      className={`details-card ${wide ? "details-card-wide" : ""} ${isPortraitPhoto(item) ? "details-card-portrait" : ""} ${item.type === "photo" ? "photo-card" : "event-card"}`}
       style={{ maxHeight }}
     >
       <div className="details-card-header">
@@ -53,51 +54,59 @@ export function TimelineDetailsCard({
 
       <div className="details-card-body">
         {item.image && (
-        <img
-          src={item.image}
-          alt={item.title}
-          className="details-card-image clickable-image"
-          title={item.filePath ? "Click to view full resolution" : undefined}
-          onClick={() => item.filePath && onOpenImage()}
-        />
+          <img
+            src={item.image}
+            alt={item.title}
+            className="details-card-image clickable-image"
+            title={item.filePath ? "Click to view full resolution" : undefined}
+            onClick={() => item.filePath && onOpenImage()}
+          />
         )}
 
         <div className="details-card-info">
-      <div className="details-section">
-        <div className="stat-row">
-          <span>Date</span>
+          <div className="details-section">
+            <div className="stat-row">
+              <span>Date</span>
 
-          <span>{formatEventDate(item.timestamp)}</span>
-        </div>
+              <span>{formatEventDate(item.timestamp)}</span>
+            </div>
 
-        {item.hasTime && (
-          <div className="stat-row">
-            <span>Time</span>
+            {item.catalogDesignation && (
+              <div className="stat-row">
+                <span>Catalogue</span>
 
-            <span>{formatEventTime(item.timestamp)}</span>
+                <span>{item.catalogDesignation}</span>
+              </div>
+            )}
+
+            {item.hasTime && (
+              <div className="stat-row">
+                <span>Time</span>
+
+                <span>{formatEventTime(item.timestamp)}</span>
+              </div>
+            )}
+
+            {item.source && (
+              <div className="stat-row">
+                <span>Source</span>
+
+                <span>{item.source}</span>
+              </div>
+            )}
+
+            {item.type === "event" && (
+              <VisibilityBadge visible={item.visible} note={item.visibilityNote} />
+            )}
           </div>
-        )}
 
-        {item.source && (
-          <div className="stat-row">
-            <span>Source</span>
+          {item.description && <p className="details-card-description">{item.description}</p>}
 
-            <span>{item.source}</span>
-          </div>
-        )}
-
-        {item.type === "event" && (
-          <VisibilityBadge visible={item.visible} note={item.visibilityNote} />
-        )}
-      </div>
-
-      {item.description && <p className="details-card-description">{item.description}</p>}
-
-      {item.custom && (
-        <button className="danger-button" onClick={onDelete}>
-          Delete event
-        </button>
-      )}
+          {item.custom && (
+            <button className="danger-button" onClick={onDelete}>
+              Delete event
+            </button>
+          )}
         </div>
       </div>
     </div>
