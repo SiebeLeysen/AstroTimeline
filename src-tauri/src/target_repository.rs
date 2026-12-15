@@ -2,7 +2,6 @@ use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::database::database_path;
 
 #[derive(Serialize)]
 pub struct Target {
@@ -12,9 +11,7 @@ pub struct Target {
     pub goal_hours: f64,
 }
 
-pub fn get_targets() -> Result<Vec<Target>> {
-    let conn = Connection::open(database_path())?;
-
+pub fn get_targets(conn: &Connection) -> Result<Vec<Target>> {
     let mut stmt =
         conn.prepare("SELECT id, name, description, COALESCE(goal_hours, 0) FROM targets ORDER BY name")?;
 
@@ -54,16 +51,14 @@ pub fn get_or_create(conn: &Connection, name: &str) -> Result<String> {
     Ok(id)
 }
 
-pub fn create_target(name: String, description: String) -> Result<Target, String> {
-    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
-
+pub fn create_target(conn: &Connection, name: String, description: String) -> Result<Target, String> {
     let name = name.trim().to_string();
 
     if name.is_empty() {
         return Err("A target needs a name".to_string());
     }
 
-    if find_by_name(&conn, &name).map_err(|e| e.to_string())?.is_some() {
+    if find_by_name(conn, &name).map_err(|e| e.to_string())?.is_some() {
         return Err(format!("A target named \"{}\" already exists", name));
     }
 
@@ -83,16 +78,14 @@ pub fn create_target(name: String, description: String) -> Result<Target, String
     })
 }
 
-pub fn update_target(id: String, name: String, description: String) -> Result<(), String> {
-    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
-
+pub fn update_target(conn: &Connection, id: String, name: String, description: String) -> Result<(), String> {
     let name = name.trim().to_string();
 
     if name.is_empty() {
         return Err("A target needs a name".to_string());
     }
 
-    if let Some(existing) = find_by_name(&conn, &name).map_err(|e| e.to_string())? {
+    if let Some(existing) = find_by_name(conn, &name).map_err(|e| e.to_string())? {
         if existing != id {
             return Err(format!("A target named \"{}\" already exists", name));
         }
@@ -114,9 +107,7 @@ pub fn update_target(id: String, name: String, description: String) -> Result<()
     Ok(())
 }
 
-pub fn set_goal(id: String, hours: f64) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn set_goal(conn: &Connection, id: String, hours: f64) -> Result<()> {
     conn.execute(
         "UPDATE targets SET goal_hours = ?2 WHERE id = ?1",
         params![id, hours.max(0.0)],
@@ -125,9 +116,7 @@ pub fn set_goal(id: String, hours: f64) -> Result<()> {
     Ok(())
 }
 
-pub fn delete_target(id: String) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn delete_target(conn: &Connection, id: String) -> Result<()> {
     conn.execute(
         "UPDATE photos SET target_id = NULL, target_name = NULL, target_source = NULL WHERE target_id = ?1",
         [&id],

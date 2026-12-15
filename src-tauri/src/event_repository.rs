@@ -2,11 +2,8 @@ use rusqlite::{Connection, Result, params};
 use uuid::Uuid;
 
 use crate::events_service::CelestialEvent;
-use crate::database::database_path;
 
-pub fn get_custom_events() -> Result<Vec<CelestialEvent>> {
-    let conn = Connection::open(database_path())?;
-
+pub fn get_custom_events(conn: &Connection) -> Result<Vec<CelestialEvent>> {
     let mut stmt = conn.prepare(
         "
         SELECT id, title, date, description, has_time
@@ -33,13 +30,12 @@ pub fn get_custom_events() -> Result<Vec<CelestialEvent>> {
 }
 
 pub fn create_custom_event(
+    conn: &Connection,
     title: String,
     date: String,
     description: String,
     has_time: bool,
 ) -> Result<CelestialEvent> {
-    let conn = Connection::open(database_path())?;
-
     let id = format!("custom-{}", Uuid::new_v4());
 
     conn.execute(
@@ -63,18 +59,14 @@ pub fn create_custom_event(
     })
 }
 
-pub fn delete_custom_event(id: String) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn delete_custom_event(conn: &Connection, id: String) -> Result<()> {
     conn.execute("DELETE FROM custom_events WHERE id = ?1", [&id])?;
     conn.execute("DELETE FROM favorite_events WHERE event_id = ?1", [&id])?;
 
     Ok(())
 }
 
-pub fn get_favorite_event_ids() -> Result<Vec<String>> {
-    let conn = Connection::open(database_path())?;
-
+pub fn get_favorite_event_ids(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare("SELECT event_id FROM favorite_events")?;
 
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -82,9 +74,7 @@ pub fn get_favorite_event_ids() -> Result<Vec<String>> {
     Ok(rows.filter_map(Result::ok).collect())
 }
 
-pub fn set_event_favorite(event_id: String, favorite: bool) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
+pub fn set_event_favorite(conn: &Connection, event_id: String, favorite: bool) -> Result<()> {
     if favorite {
         conn.execute(
             "INSERT OR IGNORE INTO favorite_events (event_id) VALUES (?1)",

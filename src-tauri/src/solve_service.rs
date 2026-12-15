@@ -1,8 +1,8 @@
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use serde::Serialize;
 use std::process::Command;
 
-use crate::{catalog_service, database::database_path, settings_repository, target_repository};
+use crate::{catalog_service, database::Db, settings_repository, target_repository};
 
 #[derive(Serialize)]
 pub struct SolveResult {
@@ -35,28 +35,34 @@ fn separation(ra1: f64, dec1: f64, ra2: f64, dec2: f64) -> f64 {
     (2.0 * a.sqrt().asin()).to_degrees()
 }
 
-fn solve_blocking(id: String) -> Result<SolveResult, String> {
-    let astap = settings_repository::get_value("astap_path").map_err(|e| e.to_string())?;
+// The database lock is released while ASTAP runs, which can take a while.
+fn solve_blocking(db: Db, id: String) -> Result<SolveResult, String> {
+    let (astap, fov, file_path, target_id) = {
+        let conn = db.lock();
 
-    if astap.trim().is_empty() {
-        return Err("Set the ASTAP path in Settings first".to_string());
-    }
+        let astap = settings_repository::get_value(&conn, "astap_path").map_err(|e| e.to_string())?;
 
-    let fov: f64 = settings_repository::get_value("solve_fov")
-        .unwrap_or_default()
-        .trim()
-        .parse()
-        .unwrap_or(0.0);
 
-    let conn = Connection::open(database_path()).map_err(|e| e.to_string())?;
+        if astap.trim().is_empty() {
+            return Err("Set the ASTAP path in Settings first".to_string());
+        }
 
-    let (file_path, target_id): (String, Option<String>) = conn
-        .query_row(
-            "SELECT file_path, target_id FROM photos WHERE id = ?1",
-            [&id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(|e| e.to_string())?;
+        let fov: f64 = settings_repository::get_value(&conn, "solve_fov")
+            .unwrap_or_default()
+            .trim()
+            .parse()
+            .unwrap_or(0.0);
+
+        let (file_path, target_id): (String, Option<String>) = conn
+            .query_row(
+                "SELECT file_path, target_id FROM photos WHERE id = ?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
+
+        (astap, fov, file_path, target_id)
+    };
 
     let out_base = std::env::temp_dir().join(format!("astrotimeline_{}", id));
     let ini_path = out_base.with_extension("ini");
@@ -97,8 +103,10 @@ fn solve_blocking(id: String) -> Result<SolveResult, String> {
 
     let rotation_deg = ini_value(&ini, "CROTA2");
 
+    let conn = db.lock();
+
     // The nearest catalogue object whose extent covers the solved centre.
-    let target = catalog_service::load_cached()
+    let target = catalog_service::load_cached(&conn)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|o| {
@@ -136,8 +144,8 @@ fn solve_blocking(id: String) -> Result<SolveResult, String> {
     })
 }
 
-pub async fn solve_photo(id: String) -> Result<SolveResult, String> {
-    tauri::async_runtime::spawn_blocking(move || solve_blocking(id))
+pub async fn solve_photo(db: Db, id: String) -> Result<SolveResult, String> {
+    tauri::async_runtime::spawn_blocking(move || solve_blocking(db, id))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -1,4 +1,3 @@
-use crate::database::database_path;
 use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 
@@ -10,25 +9,7 @@ pub struct PlannedSession {
     pub notes: String,
 }
 
-fn open() -> Result<Connection> {
-    let conn = Connection::open(database_path())?;
-
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS planned_sessions (
-            id TEXT PRIMARY KEY,
-            night TEXT NOT NULL,
-            target_name TEXT NOT NULL,
-            notes TEXT NOT NULL DEFAULT ''
-        )",
-        [],
-    )?;
-
-    Ok(conn)
-}
-
-pub fn get_planned() -> Result<Vec<PlannedSession>> {
-    let conn = open()?;
-
+pub fn get_planned(conn: &Connection) -> Result<Vec<PlannedSession>> {
     let mut stmt = conn.prepare(
         "SELECT id, night, target_name, notes FROM planned_sessions ORDER BY night, target_name",
     )?;
@@ -45,8 +26,7 @@ pub fn get_planned() -> Result<Vec<PlannedSession>> {
     Ok(rows.filter_map(Result::ok).collect())
 }
 
-pub fn create_planned(night: String, target_name: String, notes: String) -> Result<PlannedSession> {
-    let conn = open()?;
+pub fn create_planned(conn: &Connection, night: String, target_name: String, notes: String) -> Result<PlannedSession> {
     let id = uuid::Uuid::new_v4().to_string();
 
     conn.execute(
@@ -57,8 +37,8 @@ pub fn create_planned(night: String, target_name: String, notes: String) -> Resu
     Ok(PlannedSession { id, night, target_name, notes })
 }
 
-pub fn delete_planned(id: String) -> Result<()> {
-    open()?.execute("DELETE FROM planned_sessions WHERE id = ?1", params![id])?;
+pub fn delete_planned(conn: &Connection, id: String) -> Result<()> {
+    conn.execute("DELETE FROM planned_sessions WHERE id = ?1", params![id])?;
 
     Ok(())
 }

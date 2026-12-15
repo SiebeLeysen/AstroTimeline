@@ -1,7 +1,6 @@
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::Serialize;
 
-use crate::database::database_path;
 
 pub struct Settings {
     pub latitude: String,
@@ -54,48 +53,41 @@ fn set(conn: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn get_value(key: &str) -> Result<String> {
-    let conn = Connection::open(database_path())?;
-
-    get(&conn, key)
+pub fn get_value(conn: &Connection, key: &str) -> Result<String> {
+    get(conn, key)
 }
 
-pub fn set_value(key: &str, value: &str) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
-    set(&conn, key, value.trim())
+pub fn set_value(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    set(conn, key, value.trim())
 }
 
-pub fn load() -> Result<Settings> {
-    let conn = Connection::open(database_path())?;
-
+pub fn load(conn: &Connection) -> Result<Settings> {
     Ok(Settings {
-        latitude: get(&conn, "latitude")?,
-        longitude: get(&conn, "longitude")?,
-        elevation: get(&conn, "elevation")?,
-        astronomy_api_id: get(&conn, "astronomy_api_id")?,
-        astronomy_api_secret: get(&conn, "astronomy_api_secret")?,
+        latitude: get(conn, "latitude")?,
+        longitude: get(conn, "longitude")?,
+        elevation: get(conn, "elevation")?,
+        astronomy_api_id: get(conn, "astronomy_api_id")?,
+        astronomy_api_secret: get(conn, "astronomy_api_secret")?,
     })
 }
 
 // A None or empty secret keeps the stored one.
 pub fn save(
+    conn: &Connection,
     latitude: String,
     longitude: String,
     elevation: String,
     astronomy_api_id: String,
     astronomy_api_secret: Option<String>,
 ) -> Result<()> {
-    let conn = Connection::open(database_path())?;
-
-    set(&conn, "latitude", latitude.trim())?;
-    set(&conn, "longitude", longitude.trim())?;
-    set(&conn, "elevation", elevation.trim())?;
-    set(&conn, "astronomy_api_id", astronomy_api_id.trim())?;
+    set(conn, "latitude", latitude.trim())?;
+    set(conn, "longitude", longitude.trim())?;
+    set(conn, "elevation", elevation.trim())?;
+    set(conn, "astronomy_api_id", astronomy_api_id.trim())?;
 
     if let Some(secret) = astronomy_api_secret {
         if !secret.trim().is_empty() {
-            set(&conn, "astronomy_api_secret", secret.trim())?;
+            set(conn, "astronomy_api_secret", secret.trim())?;
         }
     }
 

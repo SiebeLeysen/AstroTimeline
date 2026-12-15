@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 use std::time::Duration;
 
-use crate::database::database_path;
+use crate::database::Db;
 
 #[derive(Serialize, Clone)]
 pub struct CatalogObject {
@@ -177,10 +177,8 @@ fn load(conn: &Connection) -> Result<Vec<CatalogObject>> {
     rows.collect()
 }
 
-pub fn load_cached() -> Result<Vec<CatalogObject>> {
-    let conn = Connection::open(database_path())?;
-
-    load(&conn)
+pub fn load_cached(conn: &Connection) -> Result<Vec<CatalogObject>> {
+    load(conn)
 }
 
 fn store_in(conn: &mut Connection, objects: &[CatalogObject]) -> Result<()> {
@@ -217,24 +215,23 @@ fn store_in(conn: &mut Connection, objects: &[CatalogObject]) -> Result<()> {
     tx.commit()
 }
 
-fn store(objects: &[CatalogObject]) -> Result<()> {
-    let mut conn = Connection::open(database_path())?;
-
-    store_in(&mut conn, objects)
+fn store(db: &Db, objects: &[CatalogObject]) -> Result<()> {
+    store_in(&mut db.lock(), objects)
 }
 
 // Downloaded once from OpenNGC, then served from the local database.
-pub async fn get_catalog() -> Result<Vec<CatalogObject>, String> {
-    let cached = load_cached().map_err(|e| e.to_string())?;
+pub async fn get_catalog(db: Db) -> Result<Vec<CatalogObject>, String> {
+    let cached = load_cached(&db.lock()).map_err(|e| e.to_string())?;
 
     if !cached.is_empty() {
         return Ok(cached);
     }
 
-    refresh_catalog().await
+    refresh_catalog(db).await
 }
 
-pub async fn refresh_catalog() -> Result<Vec<CatalogObject>, String> {
+// The lock is only taken to store, so the download never blocks other commands.
+pub async fn refresh_catalog(db: Db) -> Result<Vec<CatalogObject>, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .user_agent("AstroTimeline")
@@ -258,7 +255,7 @@ pub async fn refresh_catalog() -> Result<Vec<CatalogObject>, String> {
         return Err("The catalogue download contained no usable objects".to_string());
     }
 
-    store(&objects).map_err(|e| e.to_string())?;
+    store(&db, &objects).map_err(|e| e.to_string())?;
 
     Ok(objects)
 }
