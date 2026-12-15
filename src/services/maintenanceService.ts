@@ -5,10 +5,14 @@ export interface MissingPhoto {
   file_path: string;
 }
 
-export const backupDatabase = (dest: string) => invoke("backup_database", { dest });
+// The backend shows the file dialogs, so the page never handles file paths for these.
+export const backupDatabase = (fileName: string) => invoke<boolean>("backup_database", { fileName });
 
-export const restoreDatabase = (source: string) => invoke("restore_database", { source });
+export const restoreDatabase = () => invoke<boolean>("restore_database");
 
 export const getMissingPhotos = () => invoke<MissingPhoto[]>("get_missing_photos");
 
-export const relinkPhotos = (folder: string) => invoke<number>("relink_photos", { folder });
+// Resolves to null when the folder dialog was cancelled.
+export const relinkPhotos = () => invoke<number | null>("relink_photos");
+
+export const relaunchApp = () => invoke("relaunch_app");

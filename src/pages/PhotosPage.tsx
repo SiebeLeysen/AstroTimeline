@@ -29,7 +29,6 @@ import { usePersisted } from "../hooks/usePersisted";
 import { useCatalogNames } from "../hooks/useCatalogNames";
 import { catalogDesignationKey, targetDisplayName } from "../services/astronomy/catalogNames";
 import { getMissingPhotos, relinkPhotos } from "../services/maintenanceService";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getTargets, Target } from "../services/targetService";
 import {
     addPhotoEventTag,
@@ -139,12 +138,10 @@ export function PhotosPage() {
     const [duplicates, setDuplicates] = useState<string[]>([]);
 
     async function locateMissing() {
-        const folder = await openDialog({ directory: true, multiple: false });
-
-        if (typeof folder !== "string") return;
-
         try {
-            const count = await relinkPhotos(folder);
+            const count = await relinkPhotos();
+
+            if (count === null) return;
 
             notify(count > 0 ? `Relinked ${count} photo${count === 1 ? "" : "s"}` : "No matching files found there");
 

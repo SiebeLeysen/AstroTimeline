@@ -24,7 +24,19 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https://upload.wikimedia.org https://thumb.wikimedia.org",
+        "connect-src": "ipc: http://ipc.localhost https://commons.wikimedia.org https://en.wikipedia.org",
+        "font-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      },
+      "devCsp": null
     }
   },
   "bundle": {
