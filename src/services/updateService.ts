@@ -1,29 +1,34 @@
 import { check } from "@tauri-apps/plugin-updater";
+import { ask } from "@tauri-apps/plugin-dialog";
 
+import { notify } from "../components/toast";
+import { relaunchApp } from "./maintenanceService";
+
+let checked = false;
+
+// Runs once per launch. Updates are signed; the updater refuses any that fail the signature check.
 export async function checkForUpdates() {
-    try {
-        const update = await check();
+  if (checked) return;
+  checked = true;
 
-        if (!update) {
-            return;
-        }
+  try {
+    const update = await check();
 
-        const install = window.confirm(
-            `AstroTimeline ${update.version} is available.\n\nInstall now?`
-        );
+    if (!update) return;
 
-        if (!install) {
-            return;
-        }
+    const install = await ask(
+      `AstroTimeline ${update.version} is available (you have ${update.currentVersion}). Install it and restart now?`,
+      { title: "Update available", kind: "info", okLabel: "Install and restart", cancelLabel: "Later" }
+    );
 
-        await update.downloadAndInstall();
+    if (!install) return;
 
-        window.location.reload();
-    }
-    catch (error) {
-        console.error(
-            "Failed to check for updates:",
-            error
-        );
-    }
+    notify("Downloading the update...");
+
+    await update.downloadAndInstall();
+
+    await relaunchApp();
+  } catch (error) {
+    console.error("Failed to check for updates:", error);
+  }
 }
