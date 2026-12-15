@@ -45,9 +45,6 @@ export function SettingsPage() {
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [elevation, setElevation] = useState("0");
-  const [apiId, setApiId] = useState("");
-  const [apiSecret, setApiSecret] = useState("");
-  const [hasSecret, setHasSecret] = useState(false);
   const features = useFeatures();
   const [message, setMessage] = useState<string | null>(null);
   const [astapPath, setAstapPath] = useState("");
@@ -65,7 +62,7 @@ export function SettingsPage() {
 
   async function handleRestore() {
     const confirmed = await ask(
-      "Restoring replaces everything in the library with a backup. The current data is kept next to it as a .before-restore file. Your ASTAP program and AstronomyAPI keys on this computer stay as they are. Choose a backup file next?",
+      "Restoring replaces everything in the library with a backup. The current data is kept next to it as a .before-restore file. Your ASTAP program setting on this computer stays as it is. Choose a backup file next?",
       { title: "Restore backup", kind: "warning" }
     );
 
@@ -111,8 +108,6 @@ export function SettingsPage() {
       setLatitude(s.latitude);
       setLongitude(s.longitude);
       setElevation(s.elevation || "0");
-      setApiId(s.astronomy_api_id);
-      setHasSecret(s.has_astronomy_api_secret);
     });
   }, []);
 
@@ -126,13 +121,11 @@ export function SettingsPage() {
     }
 
     try {
-      await saveSettings(decimal(latitude), decimal(longitude), decimal(elevation) || "0", apiId, apiSecret);
+      await saveSettings(decimal(latitude), decimal(longitude), decimal(elevation) || "0");
       window.dispatchEvent(new Event("observer-settings-changed"));
       await setSetting("solve_fov", solveFov);
       notify("Settings saved");
 
-      setHasSecret(hasSecret || apiSecret.trim() !== "");
-      setApiSecret("");
       setMessage("Saved. Press Refresh on the Events page to reload events.");
     } catch (e) {
       setMessage(String(e));
@@ -148,7 +141,8 @@ export function SettingsPage() {
 
         <p className="muted">
           Decimal degrees, as shown in most map apps. North and east are positive, south and
-          west negative. Used for the Planner, events and weather.
+          west negative. Used for the Planner, eclipse visibility, night conditions and weather. Eclipses are
+          computed on this computer.
         </p>
 
         <label>Latitude</label>
@@ -172,29 +166,6 @@ export function SettingsPage() {
           className="metadata-input"
           value={elevation}
           onChange={(e) => setElevation(e.target.value)}
-        />
-
-        <h2>AstronomyAPI</h2>
-
-        <p className="muted">
-          Optional. Adds eclipses as seen from your location.
-          Get an Application ID and Secret at astronomyapi.com.
-        </p>
-
-        <label>Application ID</label>
-        <input
-          className="metadata-input"
-          value={apiId}
-          onChange={(e) => setApiId(e.target.value)}
-        />
-
-        <label>Application Secret</label>
-        <input
-          className="metadata-input"
-          type="password"
-          value={apiSecret}
-          placeholder={hasSecret ? "Saved (leave blank to keep)" : ""}
-          onChange={(e) => setApiSecret(e.target.value)}
         />
 
         <details className="advanced" open={!!astapPath}>
@@ -276,9 +247,8 @@ export function SettingsPage() {
 
         <p className="muted">
           Your library stays on this computer. Images are never uploaded. To show the sky,
-          AstroTimeline contacts: Open-Meteo for weather and, if you add keys, AstronomyAPI for
-          eclipses (both receive your location); the US Naval Observatory for seasons and
-          eclipses; Wikipedia and Wikimedia Commons for reference pictures; CDS and NASA SkyView
+          AstroTimeline contacts: Open-Meteo for weather (receives your location); the US Naval
+          Observatory for seasons; Wikipedia and Wikimedia Commons for reference pictures; CDS and NASA SkyView
           for survey previews (sky coordinates only); GitHub for the object catalogue and app
           updates.
         </p>
