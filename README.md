@@ -39,19 +39,19 @@ The library is a single SQLite file in your user data folder:
 - Linux: `~/.local/share/AstroTimeline/`
 
 Your image files are referenced in place, never copied or changed. Use *Settings > Backup*
-to save the library to one file. Backups leave out your ASTAP program path and AstronomyAPI
-keys, and restoring a backup keeps the ones on this computer. If you move your image
+to save the library to one file. Backups leave out your ASTAP program path, and restoring a
+backup keeps the one on this computer. If you move your image
 folders, *Locate folder* on the Library's missing-files banner relinks photos by file name.
 
 ### Privacy
 
-Images are never uploaded. To show the sky, the app contacts:
+Images are never uploaded. Eclipses, planets and moon times are computed on your computer.
+To show the sky, the app contacts:
 
 | Service | Used for | Receives |
 | --- | --- | --- |
-| Open-Meteo | Weather forecast | Your location |
-| AstronomyAPI (only if you add keys) | Eclipses seen from your location | Your location and your keys |
-| US Naval Observatory | Seasons and eclipses | Nothing personal |
+| Open-Meteo | Weather forecast and past night weather | Your location |
+| US Naval Observatory | Seasons | Nothing personal |
 | Wikipedia, Wikimedia Commons | Reference pictures | Target names |
 | CDS (Strasbourg), NASA SkyView | Survey previews | Sky coordinates |
 | GitHub | Object catalogue, app updates | Nothing personal |

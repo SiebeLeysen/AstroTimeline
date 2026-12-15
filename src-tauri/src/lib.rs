@@ -27,7 +27,7 @@ use database::Db;
 use events_service::CelestialEvent;
 use tauri::State;
 use models::Photo;
-use settings_repository::SettingsView;
+use settings_repository::Settings;
 use target_repository::Target;
 
 // Async so window creation does not block the main thread (deadlocks on Windows).
@@ -157,8 +157,7 @@ fn remove_photo_event_tag(db: State<'_, Db>, photo_id: String, event_id: String)
     photo_event_repository::remove_tag(&db.lock(), photo_id, event_id).map_err(|e| e.to_string())
 }
 
-// The page reads and writes only these keys. The ASTAP path is set through choose_astap_program,
-// and the AstronomyAPI secret never leaves the backend.
+// The page reads and writes only these keys. The ASTAP path is set through choose_astap_program.
 const READABLE_SETTINGS: [&str; 2] = ["astap_path", "solve_fov"];
 const WRITABLE_SETTINGS: [&str; 1] = ["solve_fov"];
 
@@ -487,30 +486,13 @@ fn delete_target(db: State<'_, Db>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_settings(db: State<'_, Db>) -> Result<SettingsView, String> {
-    settings_repository::load(&db.lock())
-        .map(|s| s.into_view())
-        .map_err(|e| e.to_string())
+fn get_settings(db: State<'_, Db>) -> Result<Settings, String> {
+    settings_repository::load(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_settings(
-    db: State<'_, Db>,
-    latitude: String,
-    longitude: String,
-    elevation: String,
-    astronomy_api_id: String,
-    astronomy_api_secret: Option<String>,
-) -> Result<(), String> {
-    settings_repository::save(
-        &db.lock(),
-        latitude,
-        longitude,
-        elevation,
-        astronomy_api_id,
-        astronomy_api_secret,
-    )
-    .map_err(|e| e.to_string())
+fn save_settings(db: State<'_, Db>, latitude: String, longitude: String, elevation: String) -> Result<(), String> {
+    settings_repository::save(&db.lock(), latitude, longitude, elevation).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
