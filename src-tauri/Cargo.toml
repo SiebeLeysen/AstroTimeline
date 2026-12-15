@@ -36,6 +36,7 @@ rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 tauri-plugin-updater = "2.13.2"
 dirs = "7"
 futures-util = { version = "0.3", default-features = false }
+quick-xml = "0.37"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
