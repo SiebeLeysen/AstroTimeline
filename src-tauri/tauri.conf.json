@@ -16,7 +16,7 @@
         "title": "AstroTimeline",
         "width": 1440,
         "height": 900,
-        "minWidth": 1100,
+        "minWidth": 720,
         "minHeight": 700,
         "center": true,
         "titleBarStyle": "Overlay",
