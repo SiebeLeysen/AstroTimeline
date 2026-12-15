@@ -9,7 +9,7 @@ use std::time::Duration;
 use base64::{Engine, engine::general_purpose};
 use serde::{Deserialize, Serialize};
 
-use crate::database::database_path;
+use crate::database::app_data_dir;
 
 const MAX_IMAGE_BYTES: u64 = 2_000_000;
 const MAX_CACHE_BYTES: u64 = ((MAX_IMAGE_BYTES + 2) / 3) * 4 + 4096;
@@ -106,10 +106,7 @@ impl SurveyRequest {
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
-    database_path()
-        .parent()
-        .map(|path| path.join("survey_previews"))
-        .ok_or_else(|| "No data directory for survey previews".into())
+    Ok(app_data_dir()?.join("survey_previews"))
 }
 
 fn cache_file(dir: &Path, request: &SurveyRequest, source: SurveySource) -> PathBuf {

@@ -189,7 +189,7 @@ fn backup_database(db: State<'_, Db>, dest: String) -> Result<(), String> {
 
 #[tauri::command]
 fn restore_database(db: State<'_, Db>, source: String) -> Result<(), String> {
-    let keep_current_at = database::database_path().with_extension("db.before-restore");
+    let keep_current_at = database::database_path()?.with_extension("db.before-restore");
 
     maintenance_service::restore(&mut db.lock(), source, &keep_current_at)
 }
@@ -390,7 +390,9 @@ fn update_photo(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = Db::open(&database::database_path()).expect("Failed to open the database");
+    let db = database::database_path()
+        .and_then(|path| Db::open(&path))
+        .expect("Failed to open the database");
 
     tauri::Builder::default()
         .manage(db)
