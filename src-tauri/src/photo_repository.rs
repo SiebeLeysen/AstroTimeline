@@ -14,6 +14,14 @@ fn target_from_path(file_path: &str) -> Option<String> {
 }
 
 // Same path, or the same file name and size already in the library (a copy from another folder).
+pub fn has_file_path(conn: &Connection, file_path: &str) -> Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM photos WHERE file_path = ?1)",
+        [file_path],
+        |row| row.get(0),
+    )
+}
+
 fn is_duplicate(conn: &Connection, file_path: &str) -> Result<bool> {
     let same_path: i64 = conn.query_row(
         "SELECT COUNT(*) FROM photos WHERE file_path = ?1",

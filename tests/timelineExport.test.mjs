@@ -311,12 +311,7 @@ test("surfaces canvas creation and PNG encoding failures", async () => {
   assert.equal(canvas.width, 0);
 });
 
-test("cancelling native save does not write a file", async () => {
-  assert.equal(await saveTimelineExport(new Blob(["PNG"])), false);
-  assert.deepEqual(calls.map((call) => call.command), ["plugin:dialog|save"]);
-});
-
-test("writes the exact preview bytes and surfaces write errors", async () => {
+function installFileReader() {
   globalThis.FileReader = class {
     readAsDataURL(blob) {
       blob.arrayBuffer().then((bytes) => {
@@ -325,17 +320,30 @@ test("writes the exact preview bytes and surfaces write errors", async () => {
       });
     }
   };
+}
+
+test("cancelling the backend save dialog reports nothing saved", async () => {
+  installFileReader();
   window.__TAURI_INTERNALS__.invoke = async (command, args) => {
     calls.push({ command, args });
-    if (command === "plugin:dialog|save") return "/exports/timeline.png";
+    return false;
+  };
+  assert.equal(await saveTimelineExport(new Blob(["PNG"])), false);
+  assert.deepEqual(calls.map((call) => call.command), ["save_png"]);
+});
+
+test("sends the exact preview bytes to the backend and surfaces write errors", async () => {
+  installFileReader();
+  window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    calls.push({ command, args });
+    return true;
   };
   assert.equal(await saveTimelineExport(new Blob(["exact preview"])), true);
-  assert.deepEqual(calls[1], {
-    command: "write_binary_file",
-    args: { path: "/exports/timeline.png", data: Buffer.from("exact preview").toString("base64") },
+  assert.deepEqual(calls[0], {
+    command: "save_png",
+    args: { data: Buffer.from("exact preview").toString("base64"), fileName: "AstroTimeline.png" },
   });
-  window.__TAURI_INTERNALS__.invoke = async (command) => {
-    if (command === "plugin:dialog|save") return "/exports/timeline.png";
+  window.__TAURI_INTERNALS__.invoke = async () => {
     throw new Error("Permission denied");
   };
   await assert.rejects(saveTimelineExport(new Blob(["PNG"])), /Permission denied/);
