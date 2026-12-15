@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { planetEvents } from "./planetEvents";
+import { eclipseEvents } from "./eclipseEvents";
 import { notify } from "../../components/toast";
 
 export type CelestialEventKind =
@@ -46,8 +47,6 @@ export interface Settings {
   latitude: string;
   longitude: string;
   elevation: string;
-  astronomy_api_id: string;
-  has_astronomy_api_secret: boolean;
 }
 
 let cached: Promise<RawEvent[]> | null = null;
@@ -124,7 +123,7 @@ export async function loadEvents(
 ): Promise<LoadedEvents> {
   let error: string | null = null;
 
-  const [remote, custom, favoriteIds, tags] = await Promise.all([
+  const [remote, custom, favoriteIds, tags, settings] = await Promise.all([
     (stored ? storedRemoteEvents() : fetchRemoteEvents(refresh)).catch((e) => {
       error = String(e);
 
@@ -133,18 +132,29 @@ export async function loadEvents(
     invoke<RawEvent[]>("get_custom_events"),
     invoke<string[]>("get_favorite_event_ids"),
     invoke<{ event_id: string; title: string; date: string }[]>("get_photo_event_tags"),
+    getSettings().catch(() => null),
   ]);
 
   const favorites = new Set(favoriteIds);
 
   const now = Date.now();
 
-  const planets = planetEvents(
-    new Date(now - 60 * 86400000),
-    new Date(now + 120 * 86400000)
-  ).map((e) => ({ ...e, date: e.date.toISOString() }));
+  const start = new Date(now - 60 * 86400000);
+  const end = new Date(now + 120 * 86400000);
+  const planets = planetEvents(start, end).map((e) => ({ ...e, date: e.date.toISOString() }));
 
-  const events = [...remote, ...custom, ...planets]
+  // Eclipses are computed here, seen from the observer location when one is set.
+  const latitude = parseFloat(settings?.latitude ?? "");
+  const longitude = parseFloat(settings?.longitude ?? "");
+  const place = Number.isFinite(latitude) && Number.isFinite(longitude)
+    ? { latitude, longitude, elevation: parseFloat(settings?.elevation ?? "") || 0 }
+    : null;
+  const eclipses = eclipseEvents(start, end, place).map((e) => ({ ...e, date: e.date.toISOString() }));
+
+  // Older stored online results may still hold eclipses from the online sources.
+  const online = remote.filter((e) => e.kind !== "eclipse");
+
+  const events = [...online, ...custom, ...planets, ...eclipses]
     // The timeline shows the Moon as an indicator, not as events.
     .filter((e) => (e.kind as string) !== "moon_phase")
     .map((e) => ({
@@ -219,18 +229,6 @@ export function getSettings() {
   return invoke<Settings>("get_settings");
 }
 
-export function saveSettings(
-  latitude: string,
-  longitude: string,
-  elevation: string,
-  astronomyApiId: string,
-  astronomyApiSecret: string
-) {
-  return invoke("save_settings", {
-    latitude,
-    longitude,
-    elevation,
-    astronomyApiId,
-    astronomyApiSecret,
-  });
+export function saveSettings(latitude: string, longitude: string, elevation: string) {
+  return invoke("save_settings", { latitude, longitude, elevation });
 }
