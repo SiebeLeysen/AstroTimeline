@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AstroTimeline: your astrophotography journal on one timeline</title>
+  <meta name="description" content="A free desktop app for astrophotographers. Your photos, observing sessions, targets, gear and the sky's events on one timeline. Everything stays on your computer.">
+  <meta property="og:title" content="AstroTimeline">
+  <meta property="og:description" content="Your astrophotography journal on one timeline.">
+  <meta property="og:image" content="screenshots/timeline-dark.jpg">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="28" height="28"> AstroTimeline</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#guide">Guide</a>
+      <a href="#download">Download</a>
+      <a href="#support">Support</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Your astrophotography journal on one timeline</h1>
+      <p class="lead">AstroTimeline is a desktop app for astrophotographers. It puts your photos,
+        observing sessions and the sky's events on one timeline, and keeps an overview of your
+        targets, nights and gear. Everything stays on your computer.</p>
+      <p class="actions">
+        <a class="button primary" href="#download">Download for macOS or Windows</a>
+        <a class="button" href="#guide">Getting started</a>
+      </p>
+      <img class="shot hero-shot" src="screenshots/timeline-dark.jpg" alt="AstroTimeline timeline in dark mode" width="1600" height="1000">
+    </section>
+
+    <section id="features">
+      <h2>What it does</h2>
+      <div class="grid">
+        <figure><img src="screenshots/timeline-nights.jpg" alt="Timeline zoomed to single nights" loading="lazy">
+          <figcaption><strong>Timeline.</strong> Zoom from years to months to single nights. Each night gets a tile with its best photo; eclipses, meteor showers and planet events sit alongside.</figcaption></figure>
+        <figure><img src="screenshots/planner-dark.jpg" alt="Planner with tonight's sky quality and the week ahead" loading="lazy">
+          <figcaption><strong>Planner.</strong> Tonight's sky quality from clouds, moon, humidity, wind and dew risk, the best window, and a seven-night outlook.</figcaption></figure>
+        <figure><img src="screenshots/library-sessions.jpg" alt="Sessions calendar and integration totals" loading="lazy">
+          <figcaption><strong>Sessions.</strong> A calendar of imaged and planned nights, total integration, and integration per target and filter.</figcaption></figure>
+        <figure><img src="screenshots/library-targets.jpg" alt="Targets with goals and a sky coverage map" loading="lazy">
+          <figcaption><strong>Targets.</strong> Progress towards an integration goal per target, and a sky map of what you have photographed.</figcaption></figure>
+        <figure><img src="screenshots/library-photos.jpg" alt="Photo library grouped by target" loading="lazy">
+          <figcaption><strong>Library.</strong> Photos grouped by target, with raw, stacked and processed versions kept together.</figcaption></figure>
+        <figure><img src="screenshots/equipment.jpg" alt="Equipment inventory" loading="lazy">
+          <figcaption><strong>Equipment.</strong> Telescopes, cameras, mounts and filters, with how often each was used.</figcaption></figure>
+      </div>
+      <figure class="wide"><img src="screenshots/demo.gif" alt="Short tour: timeline zoom levels, the Planner, sessions and targets" loading="lazy">
+        <figcaption>A short tour. Screenshots use made-up sample data.</figcaption></figure>
+    </section>
+
+    <section id="guide">
+      <h2>Getting started</h2>
+      <ol class="steps">
+        <li><strong>Import your photos.</strong> Use <em>Import photos</em> on the Timeline's welcome card, or drop images onto the window. Dates, targets and exposure details are read from the file, and photos from the same night become one session.
+          <ul>
+            <li><strong>Seestar or DWARF?</strong> Choose <em>Seestar or DWARF</em> and pick the SD card, USB drive or a copied folder. Nights, targets and gear are made for you.</li>
+            <li><strong>Own camera?</strong> <em>Import subs folder</em> in Library &gt; Sessions reads your FITS or XISF headers, so each night shows integration per filter.</li>
+          </ul></li>
+        <li><strong>Set your observing location</strong> in Settings. The Planner, rise and set times, weather and local events need it.</li>
+        <li><strong>Add your telescope and camera</strong> in Equipment (optional), so the Planner frames targets in your field of view.</li>
+      </ol>
+      <p>Search everything with <kbd>⌘K</kbd> (<kbd>Ctrl K</kbd> on Windows). Photos: JPG, PNG and TIFF. Subs: FITS and XISF headers.</p>
+      <h3>Privacy</h3>
+      <p>Images are never uploaded and your library is a single file on your computer. The app only contacts weather, sky-catalogue and update services, and sends them your location or sky coordinates at most.</p>
+    </section>
+
+    <section id="download" class="panel">
+      <h2>Download</h2>
+      <p>Free for macOS (Apple silicon) and Windows. The app checks for signed updates once per launch and asks before installing.</p>
+      <p class="actions"><a class="button primary" href="https://github.com/SiebeLeysen/AstroTimeline/releases/latest">Get the latest release</a></p>
+      <p class="small">On Linux, build it from source.</p>
+    </section>
+
+    <section id="support" class="panel">
+      <h2>Support the project</h2>
+      <p>AstroTimeline is made in spare time between clear nights. If it helps you, a coffee keeps it going.</p>
+      <p class="actions"><a class="button kofi" href="https://ko-fi.com/siebeleysen">Buy me a coffee on Ko-fi</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Made by <a href="https://siebeleysen.github.io/">Siebe Leysen</a> · <a href="https://github.com/SiebeLeysen/AstroTimeline/releases">Releases</a></p>
+  </footer>
+</body>
+</html>
