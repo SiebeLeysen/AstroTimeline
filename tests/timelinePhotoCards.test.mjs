@@ -10,14 +10,12 @@ const server = await createServer({
 });
 after(() => server.close());
 
-const { TimelineNode } =
-  await server.ssrLoadModule("/src/components/timeline/TimelineNode.tsx");
-const { TimelineBundleNode } =
-  await server.ssrLoadModule("/src/components/timeline/TimelineBundleNode.tsx");
+const { CroppedImage, NightColumn } =
+  await server.ssrLoadModule("/src/components/timeline/NightTiles.tsx");
+const { bucketNights, groupNights } =
+  await server.ssrLoadModule("/src/components/timeline/nightLayout.ts");
 const { TimelineDetailsCard } =
   await server.ssrLoadModule("/src/components/timeline/TimelineDetailsCard.tsx");
-const { layoutItems } =
-  await server.ssrLoadModule("/src/components/timeline/layout.ts");
 const { isPortraitPhoto } =
   await server.ssrLoadModule("/src/components/timeline/photoLayout.ts");
 const {
@@ -45,56 +43,51 @@ const event = {
   source: "Observatory",
   image: "data:image/jpeg;base64,event",
 };
-const nodeProps = {
-  left: 200,
-  lane: "top",
-  connectorLength: 36,
-  selected: false,
-  onClick() {},
-};
 
 function images(markup) {
   return [...markup.matchAll(/<img\b[^>]*>/g)].map((match) => match[0]);
 }
 
-test("photo cards keep the original preview accessible above a decorative backdrop", () => {
-  const markup = renderToStaticMarkup(createElement(TimelineNode, { ...nodeProps, item: photo }));
-  const [ambient, preview] = images(markup);
+function columnMarkup(items, level, props = {}) {
+  const [bucket] = bucketNights(groupNights(items), level);
 
-  assert.equal(images(markup).length, 2);
-  assert.match(markup, /data-timeline-photo-id="photo-1"/);
-  assert.match(markup, /class="timeline-photo-preview"/);
-  assert.match(ambient, /class="timeline-photo-ambient"/);
-  assert.match(ambient, /alt="" aria-hidden="true"/);
-  assert.match(preview, /alt="Orion Nebula" class="thumbnail"/);
-  assert.ok(ambient.includes(photo.image));
-  assert.ok(preview.includes(photo.image));
-  assert.match(markup, /class="timeline-card-title">Orion Nebula/);
-  assert.match(markup, /class="timeline-photo-kind">Photo/);
+  return renderToStaticMarkup(createElement(NightColumn, {
+    bucket, level, left: 0, width: 400, bottom: 500, height: 500,
+    onZoomInto() {}, onSelect() {}, ...props,
+  }));
+}
+
+test("a photo tile shows its preview as decoration and names the target for screen readers", () => {
+  const markup = columnMarkup([photo], "nights");
+
+  assert.equal(images(markup).length, 1);
+  assert.match(images(markup)[0], /alt=""/);
+  assert.ok(images(markup)[0].includes(photo.image));
+  assert.match(markup, /aria-label="Orion Nebula, /);
+  assert.match(markup, /<strong>Orion Nebula<\/strong>/);
 });
 
-test("compact future events retain their dates and use a readable card width", () => {
-  const markup = renderToStaticMarkup(createElement(TimelineNode, {
-    ...nodeProps, item: event, compact: true,
-  }));
-  assert.match(markup, /width:180px/);
-  assert.match(markup, /class="timeline-card-date">/);
-  assert.match(markup, /class="timeline-card-title">Lunar eclipse/);
-  assert.ok(!markup.includes("thumbnail"));
+test("an imageless photo still gets a tile with its title", () => {
+  const markup = columnMarkup([{ ...photo, image: undefined }], "nights");
+
+  assert.equal(images(markup).length, 0);
+  assert.match(markup, /tile-image-empty/);
+  assert.match(markup, /Orion Nebula/);
 });
 
-test("portrait photos use the side-by-side layout with their aspect ratio", () => {
-  const markup = renderToStaticMarkup(createElement(TimelineNode, {
-    ...nodeProps, item: { ...photo, imageAspect: 1080 / 1920 },
+test("the cropped preview is sized and offset so the crop fills the tile", () => {
+  const markup = renderToStaticMarkup(createElement(CroppedImage, {
+    item: { ...photo, imageAspect: 2, crop: { cx: 0.5, cy: 0.5, side: 0.5 } },
   }));
-  assert.match(markup, /photo-card-portrait/);
-  assert.match(markup, /--photo-aspect:0\.5625/);
 
-  const landscape = renderToStaticMarkup(createElement(TimelineNode, {
-    ...nodeProps, item: { ...photo, imageAspect: 1.5 },
-  }));
-  assert.ok(!landscape.includes("photo-card-portrait"));
-  assert.ok(!landscape.includes("--photo-aspect"));
+  // A 2:1 image cropped to half its height: four tiles wide, two tall, centred.
+  assert.match(markup, /width:400%;height:200%;left:-150%;top:-50%/);
+});
+
+test("the selected photo's tile is highlighted", () => {
+  const markup = columnMarkup([photo], "nights", { selectedId: photo.id });
+
+  assert.match(markup, /night-tile-selected/);
 });
 
 test("photo details use a portrait layout and retain the original catalogue designation", () => {
@@ -271,78 +264,5 @@ test("catalogue requests share in-flight work and can retry a failed refresh", a
     assert.deepEqual(calls, ["get_catalog", "refresh_catalog", "refresh_catalog"]);
   } finally {
     globalThis.window = previousWindow;
-  }
-});
-
-test("dense and imageless photos retain export selection and their titles", () => {
-  const selection = { selectedIds: new Set([photo.id]), onToggle() {} };
-  const dense = renderToStaticMarkup(createElement(TimelineNode, {
-    ...nodeProps, item: photo, dense: true, exportSelection: selection,
-  }));
-  assert.match(dense, /node-card-dense/);
-  assert.match(dense, /role="checkbox" aria-checked="true"/);
-  assert.match(dense, /aria-label="Include Orion Nebula in export"/);
-
-  const missing = renderToStaticMarkup(createElement(TimelineNode, {
-    ...nodeProps, item: { ...photo, image: undefined }, exportSelection: selection,
-  }));
-  assert.match(missing, /photo-card-no-preview/);
-  assert.ok(!missing.includes("timeline-photo-preview"));
-  assert.equal(images(missing).length, 0);
-  assert.match(missing, /Orion Nebula/);
-  assert.match(missing, /aria-checked="true"/);
-});
-
-test("event cards retain their existing preview and metadata", () => {
-  const markup = renderToStaticMarkup(createElement(TimelineNode, { ...nodeProps, item: event }));
-
-  assert.ok(!markup.includes("timeline-photo-preview"));
-  assert.ok(!markup.includes("timeline-photo-kind"));
-  assert.ok(!markup.includes("data-timeline-photo-id"));
-  assert.equal(images(markup).length, 1);
-  assert.ok(images(markup)[0].includes(event.image));
-  assert.match(markup, /class="timeline-card-source">Observatory/);
-});
-
-test("same-day photo previews retain individual export selection", () => {
-  const markup = renderToStaticMarkup(createElement(TimelineBundleNode, {
-    items: [photo, event],
-    left: 200,
-    lane: "top",
-    connectorLength: 36,
-    expanded: false,
-    onToggleExpand() {},
-    onSelect() {},
-    exportSelection: { selectedIds: new Set([photo.id]), onToggle() {} },
-  }));
-
-  assert.match(markup, /role="checkbox" aria-checked="true"/);
-  assert.match(markup, /class="bundle-thumb"[^>]*alt=""/);
-  assert.ok(markup.includes(photo.image));
-  assert.match(markup, /Orion Nebula/);
-  assert.match(markup, /Lunar eclipse/);
-});
-
-test("crowded photo rows leave room for a measured long-title card", () => {
-  const entries = Array.from({ length: 12 }, (_, i) => ({
-    id: String(i),
-    left: i * 62.5,
-    height: i === 5 ? 151 : 113,
-  }));
-  const { placements, overflowed } = layoutItems(entries, 377);
-  assert.equal(overflowed, false);
-
-  const boxes = entries.map((entry) => {
-    const placement = placements.get(entry.id);
-    const top = placement.side === "top"
-      ? -placement.connector - entry.height
-      : placement.connector;
-    return { left: entry.left - 110, right: entry.left + 110, top, bottom: top + entry.height };
-  });
-
-  for (const [i, a] of boxes.entries()) {
-    for (const b of boxes.slice(i + 1)) {
-      assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
-    }
   }
 });
