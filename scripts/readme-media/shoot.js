@@ -1,0 +1,36 @@
+const { chromium } = require('playwright');
+require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true });
+const OUT = require('path').join(__dirname, 'out') + '/';
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
+  await ctx.addInitScript({ path: require('path').join(__dirname, 'mock.js') });
+  await ctx.addInitScript(() => { try { localStorage.setItem('x', '1'); } catch {} });
+  const p = await ctx.newPage(); await p.clock.setFixedTime(new Date('2026-12-16T19:30:00Z'));
+  p.on('pageerror', e => console.log('ERR', e.message));
+  const shot = async (n) => { await p.waitForTimeout(1800); await p.screenshot({ path: OUT + n + '.png' }); console.log('shot', n); };
+  const nav = (t) => p.locator('aside, nav').first().getByText(t, { exact: true }).click();
+  await p.goto('http://localhost:5173/'); await p.waitForTimeout(2500);
+  await nav('Dark');
+  await shot('timeline-dark');
+  await p.getByRole('button', { name: 'Nights' }).click(); await shot('timeline-nights');
+  await p.getByRole('button', { name: 'Years' }).click(); await shot('timeline-years');
+  await p.getByRole('button', { name: 'Months' }).click(); await p.waitForTimeout(800);
+  await p.locator('.timeline-photo-card, [class*=photo-card], [class*=tile]').filter({ hasText: 'Andromeda' }).first().click().catch(e => console.log('tile', e.message));
+  await shot('timeline-details');
+  await p.keyboard.press('Escape');
+  await nav('Planner'); await shot('planner-dark');
+  await nav('Library'); await shot('library-photos');
+  for (const t of ['Targets', 'Sessions', 'Sky']) { await p.getByRole('tab', { name: t }).or(p.getByRole('button', { name: t, exact: true })).first().click(); await shot('library-' + t.toLowerCase()); }
+  await nav('Equipment'); await shot('equipment');
+  await nav('Events'); await shot('events');
+  await nav('Timeline'); await p.waitForTimeout(1000);
+  await p.getByRole('button', { name: 'Export' }).click(); await p.waitForTimeout(800);
+  const cards = p.locator('[aria-pressed]').filter({ hasText: /Nebula|Galaxy|Pleiades/ }); const n = await cards.count(); console.log('cards', n); for (let i = 0; i < Math.min(n, 7); i++) await cards.nth(i).click().catch(()=>{});
+  await p.getByText('Preview export', { exact: true }).click(); await p.waitForTimeout(800); await p.getByText('Standard', { exact: true }).click();
+  await shot('export-dialog');
+  await p.locator('.save-button').first().click(); await p.waitForTimeout(6000);
+  await shot('export-preview');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.getByRole('button', { name: 'Cancel', exact: true }).click().catch(()=>{}); await nav('Light'); await shot('timeline-light'); await nav('Planner'); await shot('planner-light');
+  await b.close();
+})();
