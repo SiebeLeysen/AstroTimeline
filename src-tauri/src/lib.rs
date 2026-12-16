@@ -21,6 +21,7 @@ mod settings_repository;
 mod target_repository;
 mod solve_service;
 mod session_repository;
+mod smart_scope;
 mod maintenance_service;
 mod planned_session_repository;
 
@@ -426,6 +427,68 @@ async fn import_frames(
     sub_repository::store_frames(&mut db.lock(), frames, night.as_deref()).map(Some)
 }
 
+#[derive(serde::Serialize)]
+struct ScopeImportReport {
+    scope: smart_scope::ScopeKind,
+    folder: String,
+    stacked_skipped: usize,
+    report: sub_repository::ImportReport,
+}
+
+const LAST_SCOPE_FOLDER: &str = "last_scope_folder";
+
+// Imports a Seestar or DWARF folder (its SD card, USB drive or a copy). With `again`, the folder
+// imported last time is read again without asking, so only new subs are added.
+#[tauri::command]
+async fn import_scope_folder(app: tauri::AppHandle, db: State<'_, Db>, again: bool) -> Result<Option<ScopeImportReport>, String> {
+    let remembered = settings_repository::get_value(&db.lock(), LAST_SCOPE_FOLDER).unwrap_or_default();
+
+    let folder = if again && !remembered.is_empty() {
+        std::path::PathBuf::from(remembered)
+    } else {
+        match pick(app, |dialog| dialog.set_title("Choose your Seestar or DWARF folder, SD card or drive").blocking_pick_folder()).await? {
+            Some(folder) => folder,
+            None => return Ok(None),
+        }
+    };
+
+    if !folder.is_dir() {
+        return Err(format!("{} is not reachable. Is the card or drive connected?", folder.display()));
+    }
+
+    let scan = folder.clone();
+    let (scope, frames, stacked_skipped) = tauri::async_runtime::spawn_blocking(move || {
+        let scope = smart_scope::detect(&scan)
+            .ok_or_else(|| "This doesn't look like a Seestar (MyWorks, *_sub) or DWARF (DWARF_RAW_*) folder. Use Import subs folder instead.".to_string())?;
+        let (paths, stacked) = smart_scope::split_stacked(sub_repository::collect_frames(&scan));
+        let frames: Vec<_> = sub_repository::read_frames(paths)
+            .into_iter()
+            .map(|(path, info)| {
+                let info = info.map(|mut info| {
+                    smart_scope::fill_gaps(scope, &path, &mut info);
+                    info
+                });
+                (path, info)
+            })
+            .collect();
+        Ok::<_, String>((scope, frames, stacked))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let mut conn = db.lock();
+    let report = sub_repository::store_frames(&mut conn, frames, None)?;
+    let folder = folder.to_string_lossy().to_string();
+    settings_repository::set_value(&conn, LAST_SCOPE_FOLDER, &folder).map_err(|e| e.to_string())?;
+
+    Ok(Some(ScopeImportReport { scope, folder, stacked_skipped, report }))
+}
+
+#[tauri::command]
+fn get_last_scope_folder(db: State<'_, Db>) -> Result<String, String> {
+    Ok(settings_repository::get_value(&db.lock(), LAST_SCOPE_FOLDER).unwrap_or_default())
+}
+
 #[tauri::command]
 fn list_gear(db: State<'_, Db>) -> Result<Vec<gear_repository::Gear>, String> {
     gear_repository::list_gear(&db.lock()).map_err(|e| e.to_string())
@@ -676,6 +739,8 @@ pub fn run() {
                 delete_subs,
                 get_integration_totals,
                 import_frames,
+                import_scope_folder,
+                get_last_scope_folder,
                 list_gear,
                 create_gear,
                 update_gear,

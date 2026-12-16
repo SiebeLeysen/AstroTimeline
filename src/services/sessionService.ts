@@ -80,6 +80,17 @@ export const fetchSessionWeather = (id: string, latitude: number, longitude: num
 export const importFrames = (mode: "files" | "folder", night?: string) =>
   invoke<FrameImportReport | null>("import_frames", { mode, night: night ?? null });
 
+export interface ScopeImportReport {
+  scope: "seestar" | "dwarf";
+  folder: string;
+  stacked_skipped: number;
+  report: FrameImportReport;
+}
+
+// A Seestar or DWARF folder, card or drive. `again` re-reads the folder imported last time.
+export const importScopeFolder = (again = false) => invoke<ScopeImportReport | null>("import_scope_folder", { again });
+export const getLastScopeFolder = () => invoke<string>("get_last_scope_folder");
+
 export function frameImportMessage(r: FrameImportReport) {
   const parts: string[] = [];
 

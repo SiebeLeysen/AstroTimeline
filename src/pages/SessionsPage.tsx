@@ -20,6 +20,8 @@ import {
   getIntegrationTotals,
   groupSessions,
   importFrames,
+  importScopeFolder,
+  getLastScopeFolder,
   integrationSeconds,
   IntegrationRow,
   listSessions,
@@ -80,6 +82,11 @@ export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null 
   const [planned, setPlanned] = usePlannedSessions();
   const [importing, setImporting] = useState(false);
   const [importNight, setImportNight] = useState<string | null>(null);
+  const [lastScopeFolder, setLastScopeFolder] = useState("");
+
+  useEffect(() => {
+    getLastScopeFolder().then(setLastScopeFolder).catch(() => setLastScopeFolder(""));
+  }, []);
   const [lightbox, setLightbox] = useState<{ list: Photo[]; index: number } | null>(null);
 
   useIntent("sessions", intent, (i) => {
@@ -163,6 +170,32 @@ export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null 
     }
   }
 
+  async function runScopeImport(again: boolean) {
+    setImporting(true);
+    setImportNight(null);
+
+    try {
+      const result = await importScopeFolder(again);
+
+      if (!result) return;
+
+      const { report, scope, stacked_skipped } = result;
+      const name = scope === "seestar" ? "Seestar" : "DWARF";
+      const stacked = stacked_skipped > 0 ? `, left out ${stacked_skipped} stacked result${stacked_skipped === 1 ? "" : "s"}` : "";
+
+      notify(`${name}: ${frameImportMessage(report)}${stacked}`, report.failed > 0 && report.added === 0 ? "error" : "success");
+      if (report.problems.length > 0) console.warn("Frames not imported:", report.problems);
+
+      setLastScopeFolder(result.folder);
+      await reload();
+      if (report.nights.length === 1) setOpenNight(report.nights[0]);
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function rate(row: NightRow, rating: number) {
     try {
       const session = row.stored ?? (await openSession(row.night));
@@ -193,6 +226,14 @@ export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null 
             {importing ? "Reading headers..." : "Import subs folder"}
           </button>
           <button className="import-button secondary" disabled={importing} onClick={() => runImport("files")}>Import files</button>
+          <button className="import-button secondary" disabled={importing} onClick={() => runScopeImport(false)} title="A Seestar S50/S30 or DWARF II/3 card, drive or copied folder: sessions, targets and gear are made for you">
+            Import smart scope...
+          </button>
+          {lastScopeFolder && (
+            <button className="import-button secondary" disabled={importing} onClick={() => runScopeImport(true)} title={`Read ${lastScopeFolder} again and add only new subs`}>
+              Sync scope again
+            </button>
+          )}
           <button className="import-button secondary" disabled={importing} onClick={() => setImportNight(importNight ? null : tonightKey())}>
             Import a night...
           </button>

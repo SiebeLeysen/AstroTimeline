@@ -71,6 +71,15 @@ program in *Settings > Advanced: plate solving*. *Identify target* then appears 
 - Local SQLite storage with backup and restore
 - Native desktop application for macOS, Windows and Linux
 
+## Smart telescopes (Seestar, DWARF)
+
+In Sessions, **Import smart scope...** takes a ZWO Seestar S50/S30 or Dwarflab DWARF II/3 folder: the SD card or USB drive itself, or a copy on your computer. The app recognises the folder, files every sub under its night, and makes the targets and the scope's gear for you. **Sync scope again** re-reads the same folder later and adds only new subs.
+
+- Seestar: `MyWorks/<target>_sub/Light_<target>_<exp>s_<filter>_<YYYYMMDD-HHMMSS>.fit`.
+- DWARF: `DWARF_RAW_<target>_EXP_<exp>_GAIN_<gain>_<date-time>/`, with `shotsInfo.json` when present.
+
+Header values always win; the file and folder names only fill gaps. Stacked results the scope made (`Stacked_*`, `stacked*`) are left out of the subs. Times in file names are read in this computer's time zone.
+
 ## Technology Stack
 
 - React
