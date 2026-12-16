@@ -90,9 +90,22 @@ pub fn get_session(conn: &Connection, id: &str) -> Result<Option<Session>> {
 pub fn open_session(conn: &Connection, night: &str) -> Result<Session, String> {
     valid_night(night)?;
 
+    // A new night starts at the observer location saved in Settings; it can be changed per night.
+    let saved = |key: &str| {
+        crate::settings_repository::get_value(conn, key)
+            .ok()
+            .and_then(|value| value.trim().parse::<f64>().ok())
+    };
+    let (latitude, longitude) = match (saved("latitude"), saved("longitude")) {
+        (Some(lat), Some(lon)) if lat.abs() <= 90.0 && lon.abs() <= 180.0 => (Some(lat), Some(lon)),
+        _ => (None, None),
+    };
+    let name = if latitude.is_some() { "Home" } else { "" };
+
     conn.execute(
-        "INSERT OR IGNORE INTO sessions (id, night, created_at) VALUES (?1, ?2, datetime('now'))",
-        params![Uuid::new_v4().to_string(), night],
+        "INSERT OR IGNORE INTO sessions (id, night, location_name, latitude, longitude, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))",
+        params![Uuid::new_v4().to_string(), night, name, latitude, longitude],
     )
     .map_err(|e| e.to_string())?;
 
@@ -192,6 +205,27 @@ mod tests {
         // Deleting the final photo leaves the session without one.
         conn.execute("DELETE FROM photos WHERE id = 'p1'", []).unwrap();
         assert_eq!(get_session(&conn, &first.id).unwrap().unwrap().final_photo_id, None);
+    }
+
+    #[test]
+    fn a_new_night_starts_at_the_saved_location_and_keeps_its_own() {
+        let db = Db::open_in_memory();
+        let mut conn = db.lock();
+
+        let before = open_session(&conn, "2024-03-01").unwrap();
+        assert_eq!((before.location_name.as_str(), before.latitude), ("", None));
+
+        crate::settings_repository::save(&conn, "51.05".into(), "3.72".into(), "10".into()).unwrap();
+        let night = open_session(&conn, "2024-03-02").unwrap();
+        assert_eq!(night.location_name, "Home");
+        assert_eq!((night.latitude, night.longitude), (Some(51.05), Some(3.72)));
+
+        // An existing night is never overwritten, neither by reopening nor by a new saved location.
+        update_session(&mut conn, &night.id, SessionUpdate { location_name: "Dark site".into(), latitude: Some(50.0), longitude: Some(5.0), ..Default::default() }).unwrap();
+        crate::settings_repository::save(&conn, "40".into(), "0".into(), "".into()).unwrap();
+        let again = open_session(&conn, "2024-03-02").unwrap();
+        assert_eq!((again.location_name.as_str(), again.latitude), ("Dark site", Some(50.0)));
+        assert_eq!(open_session(&conn, "2024-03-01").unwrap().latitude, None);
     }
 
     #[test]
