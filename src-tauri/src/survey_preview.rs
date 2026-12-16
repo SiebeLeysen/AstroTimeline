@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::database::app_data_dir;
 
 const MAX_IMAGE_BYTES: u64 = 2_000_000;
+// Above this field, DSS2 is resampled so coarsely that faint stars average into the sky and
+// open clusters come out black. The Mellinger mosaic was made for wide fields and keeps them.
+// Keep in step with WIDE_FIELD_ARCMIN in TargetPreview.tsx.
+const WIDE_FIELD_ARCMIN: f64 = 120.0;
 const MAX_CACHE_BYTES: u64 = ((MAX_IMAGE_BYTES + 2) / 3) * 4 + 4096;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -66,6 +70,10 @@ impl SurveyRequest {
         )
     }
 
+    fn colour_hips(&self) -> &'static str {
+        if self.fov_arcmin > WIDE_FIELD_ARCMIN { "CDS/P/Mellinger/color" } else { "CDS/P/DSS2/color" }
+    }
+
     fn url(&self, source: SurveySource) -> Result<reqwest::Url, String> {
         let url = match source {
             SurveySource::Cds => "https://alasky.cds.unistra.fr/hips-image-services/hips2fits",
@@ -81,7 +89,7 @@ impl SurveyRequest {
         match source {
             SurveySource::Cds => {
                 url.query_pairs_mut()
-                    .append_pair("hips", "CDS/P/DSS2/color")
+                    .append_pair("hips", self.colour_hips())
                     .append_pair("width", &size)
                     .append_pair("height", &size)
                     .append_pair("fov", &fov)
@@ -113,6 +121,10 @@ fn cache_file(dir: &Path, request: &SurveyRequest, source: SurveySource) -> Path
     let mut hasher = DefaultHasher::new();
     request.key().hash(&mut hasher);
     source.hash(&mut hasher);
+    // Wide fields changed survey; hashing it keeps older DSS2 copies from being served for them.
+    if source == SurveySource::Cds && request.colour_hips() != "CDS/P/DSS2/color" {
+        request.colour_hips().hash(&mut hasher);
+    }
     dir.join(format!("{:016x}.json", hasher.finish()))
 }
 
@@ -344,6 +356,9 @@ mod tests {
         assert!(request.url(SurveySource::Unwise).is_err());
         let cds_params: Vec<_> = cds.query_pairs().collect();
         assert!(cds_params.iter().any(|(key, value)| key == "fov" && value == "2.8000"));
+        assert!(cds_params.iter().any(|(key, value)| key == "hips" && value == "CDS/P/Mellinger/color"));
+        let narrow = SurveyRequest::new(83.82, -5.391, 60.0, 192).unwrap().url(SurveySource::Cds).unwrap();
+        assert!(narrow.query_pairs().any(|(key, value)| key == "hips" && value == "CDS/P/DSS2/color"));
         let sky_params: Vec<_> = skyview.query_pairs().collect();
         assert!(sky_params.iter().any(|(key, value)| key == "Position" && value == "83.82000,-5.39100"));
         assert!(sky_params.iter().any(|(key, value)| key == "Survey" && value == "DSS2 Red"));

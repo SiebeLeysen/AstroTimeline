@@ -102,9 +102,16 @@ function titleMatches(title: string, target: ReferenceTarget): boolean {
   return common !== "" && ` ${normalise(title)} `.includes(` ${common} `);
 }
 
-function photoFromPage(page: unknown, target: ReferenceTarget, requireColourEvidence: boolean): ReferencePhoto | null {
+// A file listed from the object's own category belongs to it whatever its name ("Heart and
+// Soul nebulae.jpg" for IC 1848), so the name check applies only to search results.
+function photoFromPage(
+  page: unknown,
+  target: ReferenceTarget,
+  requireColourEvidence: boolean,
+  fromCategory = false,
+): ReferencePhoto | null {
   const item = object(page);
-  if (!item || typeof item.title !== "string" || !titleMatches(item.title, target) ||
+  if (!item || typeof item.title !== "string" || (!fromCategory && !titleMatches(item.title, target)) ||
       !Array.isArray(item.imageinfo)) return null;
   const info = object(item.imageinfo[0]);
   const metadata = info && object(info.extmetadata);
@@ -146,6 +153,7 @@ export function referencePhotosFromResponse(
   response: unknown,
   target: ReferenceTarget,
   requireColourEvidence = false,
+  fromCategory = false,
 ): ReferencePhoto[] {
   const root = object(response);
   if (!root) throw new Error("Invalid Wikimedia Commons response");
@@ -165,7 +173,7 @@ export function referencePhotosFromResponse(
       return (typeof aIndex === "number" ? aIndex : Infinity) -
         (typeof bIndex === "number" ? bIndex : Infinity);
     })
-    .map((page) => photoFromPage(page, target, requireColourEvidence))
+    .map((page) => photoFromPage(page, target, requireColourEvidence, fromCategory))
     .filter((photo): photo is ReferencePhoto => photo !== null);
 }
 
@@ -173,7 +181,7 @@ const SEARCH_TOO_BUSY = /too busy|HTTP 50[234]/i;
 
 // Full-text search is rationed on Commons and answers "Search is currently too busy" under
 // load; listing the category's files directly is not, so it stands in for the search then.
-// Without the search's "RGB" hint, the listing only accepts files that show colour evidence.
+// The infrared, false-colour, diagram and licence checks still apply to every listed file.
 async function searchCategory(
   category: string,
   target: ReferenceTarget,
@@ -194,7 +202,7 @@ async function searchCategory(
       gcmtitle: `Category:${category}`,
       gcmtype: "file",
       gcmlimit: "30",
-    }, target, signal, true);
+    }, target, signal, false, true);
   }
 }
 
@@ -203,6 +211,7 @@ async function queryCommons(
   target: ReferenceTarget,
   signal: AbortSignal,
   requireColourEvidence: boolean,
+  fromCategory = false,
 ) {
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
@@ -222,7 +231,7 @@ async function queryCommons(
     });
     if (response.ok) {
       const data: unknown = await response.json();
-      return referencePhotosFromResponse(data, target, requireColourEvidence);
+      return referencePhotosFromResponse(data, target, requireColourEvidence, fromCategory);
     }
     if (response.status !== 429 || attempt > 0) {
       throw new Error(`Wikimedia Commons returned HTTP ${response.status}`);
