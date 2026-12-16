@@ -11,7 +11,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { atlasPoint, constellationFigures, coverage, ideasFor, CONSTELLATION_COUNT, ATLAS_WIDTH } =
-  await server.ssrLoadModule("/src/components/sky/skyAtlas.ts");
+  await server.ssrLoadModule("/src/components/sky/skyAtlasData.ts");
 const { SkyAtlas } = await server.ssrLoadModule("/src/components/sky/SkyAtlas.tsx");
 
 const obj = (name, constellation, ra, dec, extra = {}) => ({
