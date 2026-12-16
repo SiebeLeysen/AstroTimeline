@@ -21,7 +21,22 @@ interface Props {
   exportSelection?: ExportSelection;
 }
 
-// Everything that happened on one day, stacked in a single card.
+const shortDate = (date: Date, year = false) =>
+  date.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+// The card's heading: one date, or the stretch of days it gathers.
+export function bundleLabel(items: TimelineItem[]) {
+  const first = items[0].timestamp;
+  const last = items[items.length - 1].timestamp;
+
+  return sameDay(first, last)
+    ? formatEventDate(first)
+    : `${shortDate(first)} \u2013 ${shortDate(last, true)}`;
+}
+
+// Everything that happened on one day, or over a few crowded days, stacked in a single card.
 export function TimelineBundleNode({
   items,
   left,
@@ -36,6 +51,7 @@ export function TimelineBundleNode({
 }: Props) {
   const shown = expanded ? items : items.slice(0, BUNDLE_COLLAPSED_ROWS);
   const hiddenCount = items.length - BUNDLE_COLLAPSED_ROWS;
+  const multiDay = !sameDay(items[0].timestamp, items[items.length - 1].timestamp);
 
   return (
     <div
@@ -63,7 +79,7 @@ export function TimelineBundleNode({
       >
         <div className="bundle-card">
           <div className="bundle-header">
-            <strong>{formatEventDate(items[0].timestamp)}</strong>
+            <strong>{bundleLabel(items)}</strong>
 
             <span className="bundle-count">{items.length}</span>
           </div>
@@ -99,7 +115,9 @@ export function TimelineBundleNode({
                   {item.title}
                 </span>
 
-                {item.type === "event" && item.hasTime && (
+                {multiDay ? (
+                  <span className="bundle-time bundle-date">{shortDate(item.timestamp)}</span>
+                ) : item.type === "event" && item.hasTime && (
                   <span className="bundle-time">{formatEventTime(item.timestamp)}</span>
                 )}
               </div>

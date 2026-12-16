@@ -3,7 +3,7 @@
 -------------------- */
 
 .planner {
-  padding: 20px 40px 0;
+  padding: 20px var(--page-x) 0;
 }
 
 .sky-card {
@@ -12,8 +12,8 @@
   gap: 28px;
   padding: 20px 24px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--wash);
+  border: 1px solid var(--border);
 }
 
 .sky-score {
@@ -35,7 +35,7 @@
 
 .sky-score span {
   margin-top: 4px;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -114,7 +114,7 @@
 .hour-label {
   height: 16px;
   margin-top: 4px;
-  font-size: 0.68rem;
+  font-size: var(--fs-2xs);
   line-height: 16px;
   text-align: left;
   white-space: nowrap;
@@ -123,7 +123,7 @@
 
 .hour-caption {
   margin: 4px 0 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
 }
 
 .hour-cell {
@@ -169,7 +169,7 @@
 .planner-target-preview .sheet-preview-message {
   padding: 6px;
   text-align: center;
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
 }
 
 .planner-own-preview img {
@@ -184,8 +184,8 @@
   padding: 2px 4px;
   border-radius: 4px;
   background: rgba(15, 23, 42, 0.85);
-  color: #e2e8f0;
-  font-size: 0.62rem;
+  color: var(--text-soft);
+  font-size: var(--fs-2xs);
 }
 
 .planner-reference-swap {
@@ -203,7 +203,7 @@
 .reference-preview-error {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.65rem;
+  font-size: var(--fs-2xs);
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -238,7 +238,7 @@
 }
 
 .target-score {
-  font-size: 1.6rem;
+  font-size: var(--fs-3xl);
   font-weight: 700;
 }
 
@@ -246,7 +246,7 @@
   margin: 8px 0 0;
   padding-left: 18px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   line-height: 1.6;
 }
 

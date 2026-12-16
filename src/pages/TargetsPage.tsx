@@ -22,6 +22,7 @@ import { formatDuration } from "../utils/format";
 import { integrationSeconds } from "../services/sessionService";
 
 import { Photo } from "../types/photo";
+import { PageHeader } from "../components/PageHeader";
 
 interface TargetGroup {
   key: string;
@@ -248,9 +249,7 @@ export function TargetsPage() {
 
   return (
     <div className={selected?.target ? "sheet-open" : ""}>
-      <header className="header header-compact">
-        <h1>Targets</h1>
-      </header>
+      <PageHeader title="Targets" />
 
       <div className="targets-layout">
         <div className="targets-list">

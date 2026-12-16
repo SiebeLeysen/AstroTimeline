@@ -18,11 +18,14 @@ import { SettingsPage } from "./pages/SettingsPage";
 
 import { TimelineItem } from "./types/timeline";
 import { openImageWindow } from "./services/imageService";
+import { onMenuCommand } from "./services/appMenu";
 import {
   deleteCustomEvent,
   setEventFavorite,
 } from "./services/astronomy/eventService";
 
+
+const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 type Page =
   | "timeline"
@@ -49,6 +52,9 @@ function AppContent() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      // On macOS the menu bar owns ⌘K; handling it here too would toggle twice.
+      if (IS_MAC) return;
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((open) => !open);
@@ -59,6 +65,15 @@ function AppContent() {
 
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // ⌘1–5, ⌘, and ⌘K arrive from the native menu bar.
+  useEffect(() => onMenuCommand((command) => {
+    if (command === "search") {
+      setSearchOpen((open) => !open);
+    } else {
+      setActivePage(command.slice("page:".length) as Page);
+    }
+  }), []);
 
   function navigate(d: Destination) {
     if (d.page === "library") {

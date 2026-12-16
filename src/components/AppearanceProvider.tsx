@@ -4,6 +4,7 @@ import { fetchWeather, WeatherForecast } from "../services/planner/plannerServic
 import { observerLocation, ObserverLocation, skyAppearance, ThemeMode } from "../services/skyAppearance";
 import { moonStatus } from "./timeline/moon";
 import { notify } from "./toast";
+import { isMacApp, syncNativeTheme } from "../services/nativeWindow";
 
 const STORAGE_KEY = "appearance-mode";
 const REFRESH_MS = 30 * 60000;
@@ -84,6 +85,12 @@ function useSkyAppearance() {
     document.documentElement.dataset.theme = resolvedTheme;
     document.documentElement.dataset.sky = sky.palette;
   }, [mode, resolvedTheme, sky.palette]);
+
+  useEffect(() => {
+    if (isMacApp()) document.documentElement.dataset.platform = "mac";
+  }, []);
+
+  useEffect(() => syncNativeTheme(resolvedTheme), [resolvedTheme]);
 
   function chooseMode(value: ThemeMode) {
     setMode(value);

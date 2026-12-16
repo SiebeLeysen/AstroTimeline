@@ -11,6 +11,29 @@
   --amber: #f59e0b;
   --red: #ef4444;
 
+  --text-soft: #cbd5e1;
+
+  /* Type scale: use these instead of literal font sizes. */
+  --fs-2xs: 0.7rem;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 0.95rem;
+  --fs-xl: 1.05rem;
+  --fs-2xl: 1.25rem;
+  --fs-3xl: 1.5rem;
+  --fs-title: 2rem;
+
+  /* Page layout: every page lines up on the same edges. */
+  --page-x: 28px;
+  --page-top: 34px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  --sidebar-w: 218px;
   --card-w: 220px;
   color-scheme: dark;
 }
@@ -49,10 +72,15 @@ body,
 
   color: var(--text);
 
+  /* The platform's own UI font: SF Pro on macOS, Segoe UI on Windows. */
   font-family:
-    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
     system-ui,
+    "Segoe UI",
+    Roboto,
     sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* --------------------
@@ -78,7 +106,7 @@ body,
 
   backdrop-filter: blur(24px);
 
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid var(--border);
 
   padding: 48px 28px 28px;
 
@@ -119,7 +147,7 @@ nav {
   color: white;
 
   text-align: left;
-  font-size: 1rem;
+  font-size: var(--fs-xl);
 
   padding: 14px;
 
@@ -131,7 +159,7 @@ nav {
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--wash);
 }
 
 .nav-item.active {
@@ -155,32 +183,32 @@ nav {
 }
 
 .header {
-  padding: 40px 40px 0 40px;
-
   position: relative;
   z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: var(--page-top) var(--page-x) 0;
 }
 
 .header h1 {
-  margin: 0;
-
-  font-size: 3rem;
-
-  font-weight: 700;
-}
-
-.header-compact {
-  padding: 20px 40px 0 40px;
-}
-
-.header-compact h1 {
-  font-size: 1.8rem;
+  margin: 5px 0 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
 }
 
 .header p {
+  margin: 5px 0 0;
   color: var(--muted);
+  font-size: var(--fs-xs);
+}
 
-  font-size: 1.2rem;
-
-  margin-top: 10px;
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }

@@ -6,7 +6,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 40px 0;
+  padding: 10px var(--page-x) 0;
 }
 
 .filter-chip {
@@ -15,18 +15,18 @@
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border);
   background: transparent;
   color: var(--muted);
   font-family: inherit;
-  font-size: 0.82rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .filter-chip:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--wash);
 }
 
 .filter-chip.photo.active {
@@ -48,7 +48,7 @@
 }
 
 .filter-count {
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   opacity: 0.7;
 }
 
@@ -73,7 +73,7 @@
 
   background: rgba(8, 15, 35, 0.92);
   backdrop-filter: blur(24px);
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 1px solid var(--border);
 
   animation: sheet-enter 0.2s ease-out;
 }
@@ -117,7 +117,7 @@
   overflow: hidden;
   border-radius: 16px;
   background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border);
 }
 
 .sheet-preview img {
@@ -135,7 +135,7 @@
   padding: 20px;
   text-align: center;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--fs-lg);
 }
 
 .survey-preview-error {
@@ -175,7 +175,7 @@
 
 .sheet-caption {
   margin: 8px 0 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 }
 
 .sheet-score {
@@ -213,8 +213,8 @@
 .targets-detail {
   padding: 24px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--wash);
+  border: 1px solid var(--border);
 }
 
 .targets-photos {
@@ -231,8 +231,8 @@
   gap: 14px;
   padding: 10px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--wash);
+  border: 1px solid var(--border);
   cursor: pointer;
   transition: background 0.2s ease;
 }
@@ -255,11 +255,11 @@
 
 .target-info h3 {
   margin: 0 0 4px;
-  font-size: 1rem;
+  font-size: var(--fs-xl);
 }
 
 .target-info span {
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
 }
 
 .metadata-row {
@@ -270,7 +270,7 @@
 
 .total-exposure {
   margin: -8px 0 18px;
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
 }
 
 .compact-textarea {
@@ -280,7 +280,7 @@
 .photo-library-content h3 {
   margin: 0;
 
-  font-size: 1rem;
+  font-size: var(--fs-xl);
 
   font-weight: 600;
 
@@ -290,15 +290,15 @@
 .photo-date {
   margin-top: 8px;
 
-  color: #94a3b8;
+  color: var(--muted);
 
-  font-size: 0.9rem;
+  font-size: var(--fs-lg);
 }
 
 .path {
-  color: #94a3b8;
+  color: var(--muted);
 
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
 
   word-break: break-all;
 }
@@ -308,7 +308,7 @@
 
   text-align: center;
 
-  color: #94a3b8;
+  color: var(--muted);
 }
 
 /* IMAGE LIBRARY */

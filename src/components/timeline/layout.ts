@@ -51,7 +51,9 @@ export function layoutItems(
 
         const isNext = !level && i === sides[side].length;
 
-        if (isNext && used(side) + height <= halfHeight) {
+        // The first row always takes a card, even one taller than the space: too tall
+        // only means it scrolls, whereas a second card there would overlap it.
+        if (isNext && (i === 0 || used(side) + height <= halfHeight)) {
           sides[side].push({ right: -Infinity, height: 0 });
           placed = { side, level: i };
           break;
@@ -102,4 +104,30 @@ export function layoutItems(
   }
 
   return { placements: result, overflowed };
+}
+
+export interface TimelineGroup<T> {
+  key: string;
+  // Position of the group's first item on the axis.
+  left: number;
+  items: T[];
+}
+
+// Merges neighbouring groups that start less than `span` pixels apart into one,
+// so a crowded stretch becomes a single list card instead of overlapping cards.
+export function clusterGroups<T>(groups: TimelineGroup<T>[], span: number): TimelineGroup<T>[] {
+  const out: TimelineGroup<T>[] = [];
+
+  for (const group of [...groups].sort((a, b) => a.left - b.left)) {
+    const last = out[out.length - 1];
+
+    if (last && group.left - last.left < span) {
+      last.items = [...last.items, ...group.items];
+      last.key = `${last.key.split("~")[0]}~${group.key}`;
+    } else {
+      out.push({ ...group, items: [...group.items] });
+    }
+  }
+
+  return out;
 }

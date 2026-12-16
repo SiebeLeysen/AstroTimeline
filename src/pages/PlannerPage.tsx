@@ -37,6 +37,7 @@ import {
   makeObserver,
   rankTargets,
 } from "../services/planner/planner";
+import { PageHeader } from "../components/PageHeader";
 
 const time = (d: Date) =>
   d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -301,17 +302,17 @@ export function PlannerPage() {
 
   return (
     <div className={selectedPlan ? "sheet-open" : ""}>
-      <header className="header header-compact">
-        <h1>Tonight</h1>
-      </header>
+      <PageHeader
+        eyebrow="Planner"
+        title="Tonight"
+        actions={
+          <button className="close-button" onClick={loadAll} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        }
+      />
 
       <CurrentSky />
-
-      <div className="events-toolbar">
-        <button className="close-button" onClick={loadAll} disabled={loading}>
-          {loading ? "Loading..." : "Refresh"}
-        </button>
-      </div>
 
       {error && <div className="events-error">{error}</div>}
 
