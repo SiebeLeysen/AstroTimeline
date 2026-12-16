@@ -46,6 +46,7 @@ export function PlannerReferencePreview({ object, fov, near, commonNameIsUnique 
   const [index, setIndex] = useState(0);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [searched, setSearched] = useState(false);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -62,12 +63,14 @@ export function PlannerReferencePreview({ object, fov, near, commonNameIsUnique 
           setPhotos(found);
           setIndex(0);
           setFailed(false);
+          setSearched(true);
         }
       },
       (error) => {
         if (active) {
           console.error("Could not load a reference photo:", object.name, error);
           setFailed(true);
+          setSearched(true);
         }
       },
     );
@@ -81,6 +84,7 @@ export function PlannerReferencePreview({ object, fov, near, commonNameIsUnique 
   const loaded = photo && loadedUrl === photo.url;
   const retryReference = () => {
     setFailed(false);
+    setSearched(false);
     setIndex(0);
     setRetry((current) => current + 1);
   };
@@ -108,6 +112,12 @@ export function PlannerReferencePreview({ object, fov, near, commonNameIsUnique 
           </div>
           {loaded && <ReferenceCredit photo={photo} />}
         </div>
+      )}
+      {/* Say what is going on, so the survey standing in is not mistaken for the answer. */}
+      {!loaded && !failed && near && (
+        <p className="reference-preview-error" role="status">
+          {!searched || photo ? "Finding a reference photo..." : "No reference photo found; showing the sky survey."}
+        </p>
       )}
       {!loaded && failed && (
         <p className="reference-preview-error" role="status">
