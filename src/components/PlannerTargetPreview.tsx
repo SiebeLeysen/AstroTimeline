@@ -9,14 +9,19 @@ import { SOLAR_NAMES } from "../services/planner/solarSystem";
 import { PlannerReferencePreview } from "./PlannerReferencePreview";
 import { TargetPreview } from "./TargetPreview";
 
+// What stands in for a target you have not photographed: the sky survey, framed like your
+// setup, or a reference astrophotograph from Wikimedia Commons for inspiration.
+export type PreviewSource = "survey" | "reference";
+
 interface Props {
   object: CatalogObject;
   fov: Fov | null;
   photos: readonly Photo[];
   commonNameIsUnique: boolean;
+  source?: PreviewSource;
 }
 
-export function PlannerTargetPreview({ object, fov, photos, commonNameIsUnique }: Props) {
+export function PlannerTargetPreview({ object, fov, photos, commonNameIsUnique, source = "survey" }: Props) {
   const { ref, near } = useNearViewport(true);
   const [image, setImage] = useState<{ src: string; index: number } | null>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -77,7 +82,7 @@ export function PlannerTargetPreview({ object, fov, photos, commonNameIsUnique }
         <div className="sheet-preview loading-shimmer">
           <div className="sheet-preview-message" role="status">Loading...</div>
         </div>
-      ) : SOLAR_NAMES.has(object.name) ? (
+      ) : SOLAR_NAMES.has(object.name) || source === "survey" ? (
         <TargetPreview object={object} fov={fov} compact />
       ) : (
         <PlannerReferencePreview
