@@ -74,7 +74,7 @@
     get_setups: () => [{ id: "su1", name: "RedCat + 2600MC", focal_length_mm: 250, aperture_mm: 51, camera_name: "ASI2600MC Pro", sensor_width_mm: 23.5, sensor_height_mm: 15.7 }],
     get_planned_sessions: () => [{ id: "pl1", night: new Date().toISOString().slice(0,10), target_name: "NGC 7380", notes: "" }],
     get_integration_totals: () => T.map((t,i) => ({ target_id: "t"+i, target_name: t[0], filter: i%2 ? "L-eXtreme" : "None", frames: 300+i*40, seconds: (6+i*3)*3600, nights: 4+i })),
-    load_thumbnail: (a) => thumb(a.path), load_export_image: (a) => thumb(a.path),
+    load_thumbnail: (a) => thumb(a.path), load_image: (a) => thumb(a.path), load_export_image: (a) => thumb(a.path),
     get_missing_photos: () => [], find_duplicate_photos: () => [], list_subs: () => [], get_cached_survey_preview: () => null,
     download_survey_preview: () => { throw "offline"; },
   };
