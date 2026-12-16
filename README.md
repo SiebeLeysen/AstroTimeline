@@ -47,6 +47,9 @@ you the first time you open it. This is expected and only happens once.
   Applications and choose **Open**, then **Open** again. On macOS 15 (Sequoia) and later
   that shortcut is gone: open the app once, close the warning, then go to
   **System Settings > Privacy & Security** and click **Open Anyway**.
+  If macOS instead says the app "is damaged and can't be opened", it's the download
+  quarantine flag, not a broken file. Move the app to Applications and run
+  `xattr -cr /Applications/AstroTimeline.app` in Terminal, then open it again.
 - **Windows:** if SmartScreen shows "Windows protected your PC", click **More info**, then
   **Run anyway**.
 
