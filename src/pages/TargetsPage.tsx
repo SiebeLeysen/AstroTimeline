@@ -39,7 +39,7 @@ function photoSeconds(photo: Photo) {
   return (photo.exposure_seconds ?? 0) * (photo.exposure_count ?? 1);
 }
 
-function groupTargets(photos: Photo[], targets: Target[]): TargetGroup[] {
+export function groupTargets(photos: Photo[], targets: Target[]): TargetGroup[] {
   const groups = new Map<string, TargetGroup>();
 
   // Targets without photos are still listed.
