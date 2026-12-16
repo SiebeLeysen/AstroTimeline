@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { catalogDesignationKey } from "../astronomy/catalogNames";
 
 export interface ReferencePhoto {
@@ -31,8 +32,11 @@ const cache = new Map<string, ReferencePhoto[]>();
 const pending = new Map<string, PendingReference>();
 const queue: PendingReference[] = [];
 const MAX_CACHE = 100;
+// Wikimedia refuses bursts of parallel API requests ("too busy"), so cards fill in two at a time.
 const MAX_ACTIVE = 2;
-const TIMEOUT_MS = 5000;
+// Up to three requests per name: search, category listing, broader search.
+const TIMEOUT_MS = 12000;
+const RETRY_DELAY_MS = 2000;
 let active = 0;
 
 function categoryName(name: string) {
@@ -54,8 +58,12 @@ export function referenceCategories(target: ReferenceTarget): string[] {
       : /nebula/i.test(target.kind ?? "") ? "nebula" : "";
   const qualified = common && qualifier && !/\b(?:galaxy|nebula|cluster)\b/i.test(common)
     ? categoryName(`${common} (${qualifier})`) : null;
+  // Commons often files a short common name under its full form: "Beehive Cluster".
+  const suffix = qualifier === "star cluster" ? "Cluster" : qualifier ? qualifier[0].toUpperCase() + qualifier.slice(1) : "";
+  const full = common && suffix && !/\b(?:galaxy|nebula|cluster)\b/i.test(common)
+    ? categoryName(`${common} ${suffix}`) : null;
   const preferred = match?.[1] === "M"
-    ? [common, qualified, category] : [category, common, qualified];
+    ? [common, full, qualified, category] : [category, common, full, qualified];
   return [...new Set(preferred.filter((value): value is string => Boolean(value)))];
 }
 
@@ -102,9 +110,16 @@ function titleMatches(title: string, target: ReferenceTarget): boolean {
   return common !== "" && ` ${normalise(title)} `.includes(` ${common} `);
 }
 
-function photoFromPage(page: unknown, target: ReferenceTarget, requireColourEvidence: boolean): ReferencePhoto | null {
+// A file listed from the object's own category belongs to it whatever its name ("Heart and
+// Soul nebulae.jpg" for IC 1848), so the name check applies only to search results.
+function photoFromPage(
+  page: unknown,
+  target: ReferenceTarget,
+  requireColourEvidence: boolean,
+  fromCategory = false,
+): ReferencePhoto | null {
   const item = object(page);
-  if (!item || typeof item.title !== "string" || !titleMatches(item.title, target) ||
+  if (!item || typeof item.title !== "string" || (!fromCategory && !titleMatches(item.title, target)) ||
       !Array.isArray(item.imageinfo)) return null;
   const info = object(item.imageinfo[0]);
   const metadata = info && object(info.extmetadata);
@@ -113,8 +128,8 @@ function photoFromPage(page: unknown, target: ReferenceTarget, requireColourEvid
       !["image/jpeg", "image/png", "image/tiff", "image/webp"].includes(String(info.mime))) return null;
 
   const description = metadataValue(metadata, "ImageDescription");
-  const unsuitableTitle = /\b(?:infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
-  const unsuitableDescription = /\b(?:false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
+  const unsuitableTitle = /\b(?:map|finder|stellarium|screenshot|observatory|vlt|paranal|landscape|dome|infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
+  const unsuitableDescription = /\b(?:(?:star |finder |sky )?(?:map|chart) of|stellarium|screenshot|very large telescope|paranal|landscape|telescope (?:building|dome|enclosure)|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
   const mentionsInfrared = /\b(?:infrared|infrarouge|nircam|near[\s-]?ir|mid[\s-]?ir|spitzer|wise|2mass)\b/i;
   const opticalChannels = /\b(?:assembled|generated|made|produced) from (?:the )?red,? green,? (?:and )?blue\b/i;
   const author = metadataValue(metadata, "Attribution") || metadataValue(metadata, "Artist");
@@ -146,6 +161,7 @@ export function referencePhotosFromResponse(
   response: unknown,
   target: ReferenceTarget,
   requireColourEvidence = false,
+  fromCategory = false,
 ): ReferencePhoto[] {
   const root = object(response);
   if (!root) throw new Error("Invalid Wikimedia Commons response");
@@ -158,30 +174,107 @@ export function referencePhotosFromResponse(
   const pages = object(query.pages);
   if (!pages) throw new Error("Invalid Wikimedia Commons image results");
 
+  // In a category listing, files that name the object ("NGC752.jpg") come first: the others
+  // may show it only as a speck above a landscape or a telescope.
+  const named = (page: unknown) => {
+    const title = object(page)?.title;
+    return fromCategory && typeof title === "string" && titleMatches(title, target) ? 0 : 1;
+  };
   return Object.values(pages)
     .sort((a, b) => {
       const aIndex = object(a)?.index;
       const bIndex = object(b)?.index;
-      return (typeof aIndex === "number" ? aIndex : Infinity) -
+      return named(a) - named(b) || (typeof aIndex === "number" ? aIndex : Infinity) -
         (typeof bIndex === "number" ? bIndex : Infinity);
     })
-    .map((page) => photoFromPage(page, target, requireColourEvidence))
+    .map((page) => photoFromPage(page, target, requireColourEvidence, fromCategory))
     .filter((photo): photo is ReferencePhoto => photo !== null);
 }
 
-async function searchCategory(
+const SEARCH_TOO_BUSY = /too busy|HTTP 50[234]/i;
+
+// Search for files in the object's category whose names identify it. The first pass asks
+// for "RGB" files; a later pass accepts any file whose metadata shows colour.
+function searchCategory(
   category: string,
   target: ReferenceTarget,
   signal: AbortSignal,
   requireColourEvidence: boolean,
 ) {
-  const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({
-    action: "query",
+  return queryCommons({
     generator: "search",
     gsrsearch: `incategory:"${category}"${requireColourEvidence ? "" : " RGB"}`,
     gsrnamespace: "6",
     gsrlimit: "10",
+  }, target, signal, requireColourEvidence);
+}
+
+// Every file in the object's own category belongs to it whatever its name ("Heart and Soul
+// nebulae.jpg" for IC 1848), which search's name check misses. Listing is also not rationed
+// like full-text search, which answers "Search is currently too busy" under load. The
+// infrared, false-colour, diagram and licence checks still apply.
+// A catalogue category ("Messier 44") or one that says what the object is ("Beehive Cluster",
+// "Pleiades (star cluster)") is the object's own. A bare common name such as "Beehive" can be
+// about something else entirely, so its files must still name the object.
+const CATALOGUE_CATEGORY = /^(?:(?:Messier|NGC|IC|Caldwell) \d+[A-Z]?|.+\b(?:Cluster|Nebula|Galaxy)|.+ \((?:star cluster|nebula|galaxy)\))$/;
+
+function listCategory(category: string, target: ReferenceTarget, signal: AbortSignal) {
+  const ownCategory = CATALOGUE_CATEGORY.test(category);
+  return queryCommons({
+    generator: "categorymembers",
+    gcmtitle: `Category:${category}`,
+    gcmtype: "file",
+    gcmlimit: "30",
+  }, target, signal, !ownCategory, ownCategory);
+}
+
+interface CommonsResponse {
+  ok: boolean;
+  status: number;
+  headers: { get(name: string): string | null };
+  json(): Promise<unknown>;
+}
+
+// In the app the request goes through Rust: the macOS web view held these requests for many
+// seconds while a plain HTTPS client answers in a fraction of one. Elsewhere (tests, a plain
+// browser) it falls back to fetch.
+async function commonsRequest(url: URL, signal: AbortSignal): Promise<CommonsResponse> {
+  const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (!inApp) {
+    return fetch(url, {
+      signal,
+      referrerPolicy: "no-referrer",
+      headers: { "Api-User-Agent": "AstroTimeline/1.0.1 (https://github.com/SiebeLeysen/AstroTimeline)" },
+    });
+  }
+  const aborted = new Promise<never>((_, reject) => {
+    const onAbort = () => reject(new DOMException("Reference photo no longer needed", "AbortError"));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const reply = await Promise.race([
+    invoke<{ status: number; retry_after: string | null; body: string }>("commons_query", { query: url.search.slice(1) }),
+    aborted,
+  ]);
+  return {
+    ok: reply.status >= 200 && reply.status < 300,
+    status: reply.status,
+    headers: { get: (name) => (name.toLowerCase() === "retry-after" ? reply.retry_after : null) },
+    json: async () => JSON.parse(reply.body),
+  };
+}
+
+async function queryCommons(
+  generator: Record<string, string>,
+  target: ReferenceTarget,
+  signal: AbortSignal,
+  requireColourEvidence: boolean,
+  fromCategory = false,
+) {
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({
+    action: "query",
+    ...generator,
     prop: "imageinfo",
     iiprop: "url|size|mime|extmetadata",
     iiurlwidth: "250",
@@ -189,14 +282,10 @@ async function searchCategory(
     format: "json",
   }).toString();
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(url, {
-      signal,
-      referrerPolicy: "no-referrer",
-      headers: { "Api-User-Agent": "AstroTimeline/1.0.1 (https://github.com/SiebeLeysen/AstroTimeline)" },
-    });
+    const response = await commonsRequest(url, signal);
     if (response.ok) {
       const data: unknown = await response.json();
-      return referencePhotosFromResponse(data, target, requireColourEvidence);
+      return referencePhotosFromResponse(data, target, requireColourEvidence, fromCategory);
     }
     if (response.status !== 429 || attempt > 0) {
       throw new Error(`Wikimedia Commons returned HTTP ${response.status}`);
@@ -221,20 +310,31 @@ async function searchCategory(
   throw new Error("Wikimedia Commons reference photo lookup failed");
 }
 
-async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
+async function findPhotos(owner: PendingReference): Promise<ReferencePhoto[]> {
+  // Each attempt has its own time budget, so a timed-out attempt can be retried; closing the
+  // card still cancels whichever attempt is running.
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (owner.controller.signal.aborted) cancel();
+  owner.controller.signal.addEventListener("abort", cancel, { once: true });
+  const entry = { ...owner, controller };
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    entry.controller.abort();
+    controller.abort();
   }, TIMEOUT_MS);
   try {
     const errors: string[] = [];
     let categories = entry.categories;
-    for (const requireColourEvidence of [false, true]) {
+    // Search for RGB files, then list each remaining category, then search for any colour file.
+    for (const step of ["rgb", "list", "colour"] as const) {
       const emptyCategories: string[] = [];
       for (const category of categories) {
         try {
-          const found = await searchCategory(category, entry.target, entry.controller.signal, requireColourEvidence);
+          const signal = entry.controller.signal;
+          const found = step === "list"
+            ? await listCategory(category, entry.target, signal)
+            : await searchCategory(category, entry.target, signal, step === "colour");
           if (entry.controller.signal.aborted) {
             if (timedOut) throw new Error("Wikimedia Commons reference photo lookup timed out");
             throw new DOMException("Reference photo no longer needed", "AbortError");
@@ -251,7 +351,9 @@ async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
             if (timedOut) throw new Error("Wikimedia Commons reference photo lookup timed out");
             throw new DOMException("Reference photo no longer needed", "AbortError");
           }
-          errors.push(String(error));
+          // A busy search is not a failure while the category listing can still answer.
+          if (step !== "colour" && SEARCH_TOO_BUSY.test(String(error))) emptyCategories.push(category);
+          else errors.push(String(error));
         }
       }
       categories = emptyCategories;
@@ -260,6 +362,30 @@ async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
     return [];
   } finally {
     clearTimeout(timer);
+    owner.controller.signal.removeEventListener("abort", cancel);
+  }
+}
+
+// A refused or failed lookup is tried once more after a pause before the card says it is
+// unavailable; Commons often refuses only for a moment. A long rate limit is not retried.
+async function findPhotosWithRetry(entry: PendingReference): Promise<ReferencePhoto[]> {
+  try {
+    return await findPhotos(entry);
+  } catch (error) {
+    if (entry.controller.signal.aborted || /rate limited/i.test(String(error))) throw error;
+    console.warn("Retrying the reference photo lookup:", entry.target.name, error);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        entry.controller.signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, RETRY_DELAY_MS);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Reference photo no longer needed", "AbortError"));
+      };
+      entry.controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    return findPhotos(entry);
   }
 }
 
@@ -273,7 +399,7 @@ function drainQueue() {
       entry.finished = true;
       if (pending.get(entry.key) === entry) pending.delete(entry.key);
     };
-    void findPhotos(entry).then(
+    void findPhotosWithRetry(entry).then(
       (photos) => {
         cache.delete(entry.key);
         cache.set(entry.key, photos);

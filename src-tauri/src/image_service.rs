@@ -182,6 +182,39 @@ pub async fn save_png(app: tauri::AppHandle, data: String, file_name: String) ->
     .map_err(|e| e.to_string())?
 }
 
+// Saves a CSV or JSON export where the user picks; false when they cancel.
+#[tauri::command]
+pub async fn save_text(app: tauri::AppHandle, contents: String, file_name: String, kind: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (label, extension) = match kind.as_str() {
+        "csv" => ("CSV spreadsheet", "csv"),
+        "json" => ("JSON data", "json"),
+        _ => return Err("Only CSV and JSON exports can be saved".into()),
+    };
+    let file_name = safe_file_name(&file_name);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app
+            .dialog()
+            .file()
+            .set_file_name(file_name)
+            .add_filter(label, &[extension])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+
+        fs::write(path, contents).map_err(|e| e.to_string())?;
+
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn load_image(db: tauri::State<'_, Db>, path: String) -> Result<String, String> {
     ensure_library_image(db.inner(), &path)?;

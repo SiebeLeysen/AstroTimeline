@@ -66,7 +66,7 @@ test("builds safe exact-category searches from target identifiers and unique nam
   assert.deepEqual(referenceCategories(target), ["Orion Nebula", "Messier 42"]);
   assert.deepEqual(referenceCategories({ name: "NGC 06992", commonName: "" }), ["NGC 6992"]);
   assert.deepEqual(referenceCategories({ name: "M45", commonName: "Pleiades", kind: "Open cluster" }), [
-    "Pleiades", "Pleiades (star cluster)", "Messier 45",
+    "Pleiades", "Pleiades Cluster", "Pleiades (star cluster)", "Messier 45",
   ]);
   assert.deepEqual(referenceCategories({ name: "M42", commonName: 'Orion" OR anything' }), ["Messier 42"]);
   assert.deepEqual(referenceCategories({ name: "unknown", commonName: "" }), []);
@@ -225,16 +225,17 @@ test("surfaces API failures and retries rather than caching them", async () => {
   const retry = acquireReferencePhotos(query);
   assert.deepEqual(await retry.promise, []);
   retry.release();
-  assert.equal(attempts, 3);
+  assert.equal(attempts, 4, "one failed search, then search, category listing and broader search");
   await tick();
 });
 
 test("falls back to a broader search when its metadata confirms a colour photograph", async () => {
   const queries = [];
   globalThis.fetch = async (url) => {
-    const query = new URL(url).searchParams.get("gsrsearch");
+    const params = new URL(url).searchParams;
+    const query = params.get("generator") === "categorymembers" ? "list" : params.get("gsrsearch");
     queries.push(query);
-    return query.endsWith(" RGB")
+    return query.endsWith(" RGB") || query === "list"
       ? ok({ batchcomplete: "" })
       : ok(response(page("File:NGC 3002.jpg", {
         metadata: { ImageDescription: value("An optical image showing the galaxy's colours.") },
@@ -243,7 +244,7 @@ test("falls back to a broader search when its metadata confirms a colour photogr
   const subscription = acquireReferencePhotos({ name: "NGC 3002", commonName: "" });
   assert.equal((await subscription.promise).length, 1);
   subscription.release();
-  assert.deepEqual(queries, ['incategory:"NGC 3002" RGB', 'incategory:"NGC 3002"']);
+  assert.deepEqual(queries, ['incategory:"NGC 3002" RGB', "list", 'incategory:"NGC 3002"']);
   await tick();
 });
 
@@ -267,5 +268,96 @@ test("retries a short Wikimedia rate limit and can cancel the wait", async () =>
   cancelled.release();
   await rejected;
   assert.equal(attempts, 1);
+  await tick();
+});
+
+test("lists the category's files when Commons search is too busy", async () => {
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    urls.push(params.get("generator"));
+    if (params.get("generator") === "search") {
+      return ok({ error: { code: "search-too-busy", info: "Search is currently too busy. Please try again later." } });
+    }
+    assert.equal(params.get("gcmtitle"), "Category:IC 1848");
+    assert.equal(params.get("gcmtype"), "file");
+    return ok(response(
+      page("File:Heart and Soul nebulae.jpg", {
+        metadata: { ImageDescription: value("A wide view.") },
+        info: { thumburl: "https://upload.wikimedia.org/heart.jpg" },
+      }),
+      page("File:Ic1848s.jpg", { info: { thumburl: "https://upload.wikimedia.org/ic1848s.jpg" } }),
+      page("File:IC 1848 Spitzer infrared.jpg"),
+      page("File:IC 1848 unlicensed.jpg", { metadata: { LicenseShortName: value("All rights reserved") } }),
+    ));
+  };
+  const subscription = acquireReferencePhotos({ name: "IC 1848", commonName: "" });
+  const photos = await subscription.promise;
+  subscription.release();
+  assert.equal(photos.length, 2, "any name in the object's category, but still no infrared or unlicensed files");
+  assert.deepEqual(urls, ["search", "categorymembers"]);
+  await tick();
+});
+
+test("lists the category when search finds nothing whose name matches", async () => {
+  const steps = [];
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    steps.push(params.get("generator"));
+    return params.get("generator") === "search"
+      ? ok({ batchcomplete: "" })
+      : ok(response(page("File:Heart and Soul nebulae.jpg")));
+  };
+  const subscription = acquireReferencePhotos({ name: "IC 1849", commonName: "" });
+  assert.equal((await subscription.promise).length, 1);
+  subscription.release();
+  assert.deepEqual(steps, ["search", "categorymembers"]);
+  await tick();
+});
+
+test("a common-name category must name the object; maps and planetarium screenshots are skipped", async () => {
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    if (params.get("generator") === "search") return ok({ batchcomplete: "" });
+    const category = params.get("gcmtitle");
+    if (category === "Category:Beehive") {
+      return ok(response(
+        page("File:Beekeeper at hives.jpg", { info: { thumburl: "https://upload.wikimedia.org/bees.jpg" } }),
+        page("File:M44 Beehive Cluster RGB.jpg", { info: { thumburl: "https://upload.wikimedia.org/m44.jpg" } }),
+      ));
+    }
+    return ok(response(
+      page("File:NGC 2632 map.png", { info: { thumburl: "https://upload.wikimedia.org/map.png" } }),
+      page("File:Praesepe in Stellarium.jpg", { info: { thumburl: "https://upload.wikimedia.org/st.jpg" } }),
+    ));
+  };
+  const subscription = acquireReferencePhotos({ name: "M44", commonName: "Beehive", kind: "Open cluster" });
+  const photos = await subscription.promise;
+  subscription.release();
+  assert.deepEqual(photos.map((p) => p.url), ["https://upload.wikimedia.org/m44.jpg"]);
+  await tick();
+});
+
+test("in a catalogue category, files that name the object come first and landscapes are skipped", () => {
+  const photos = referencePhotosFromResponse(response(
+    page("File:ESO sky above an observatory.jpg", { info: { thumburl: "https://upload.wikimedia.org/eso.jpg" } }),
+    page("File:Starry night.jpg", { info: { thumburl: "https://upload.wikimedia.org/sky.jpg" } }),
+    page("File:NGC752.jpg", { info: { thumburl: "https://upload.wikimedia.org/ngc752.jpg" } }),
+  ), { name: "NGC 752", commonName: "" }, false, true);
+  assert.deepEqual(photos.map((p) => p.url), ["https://upload.wikimedia.org/ngc752.jpg", "https://upload.wikimedia.org/sky.jpg"]);
+});
+
+test("a refused lookup is retried once after a pause before it is reported", async () => {
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    return attempts === 1
+      ? { ok: false, status: 403, headers: new Headers() }
+      : ok(response(page("File:NGC 3010 RGB.jpg")));
+  };
+  const subscription = acquireReferencePhotos({ name: "NGC 3010", commonName: "" });
+  assert.equal((await subscription.promise).length, 1);
+  subscription.release();
+  assert.equal(attempts, 2);
   await tick();
 });

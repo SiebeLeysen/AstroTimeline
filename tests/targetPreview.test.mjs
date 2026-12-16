@@ -56,6 +56,20 @@ test("planner keeps the survey preview mounted offscreen but defers solar lookup
   assert.doesNotMatch(solar, /Jupiter illustration/);
 });
 
+test("planner shows the sky survey by default and a reference photo only when chosen", () => {
+  const unseen = { ...object, name: "NGC7000", common_name: "North America Nebula" };
+  const survey = renderToStaticMarkup(createElement(PlannerTargetPreview, {
+    object: unseen, fov, photos: [], commonNameIsUnique: true,
+  }));
+  assert.match(survey, /title="Survey preview"/);
+  assert.doesNotMatch(survey, /planner-reference-swap/);
+
+  const reference = renderToStaticMarkup(createElement(PlannerTargetPreview, {
+    object: unseen, fov, photos: [], commonNameIsUnique: true, source: "reference",
+  }));
+  assert.match(reference, /planner-reference-swap/);
+});
+
 test("target details retain their full survey preview and field-of-view explanation", () => {
   const markup = renderToStaticMarkup(createElement(TargetSheet, {
     title: "Orion Nebula", object, fov, onClose() {},
@@ -138,4 +152,13 @@ test("solar previews use clearly labelled illustrations with unique SVG definiti
     object: { ...object, name: "Jupiter", common_name: "" },
   }));
   assert.match(full, /Illustration, not a photograph/);
+});
+
+test("only wide star-cluster fields use the Mellinger mosaic", async () => {
+  const { wideFieldSurvey } = await server.ssrLoadModule("/src/components/TargetPreview.tsx");
+  const cluster = { ...object, kind: "Open cluster" };
+  assert.equal(wideFieldSurvey(cluster, 206), true);
+  assert.equal(wideFieldSurvey(cluster, 90), false);
+  assert.equal(wideFieldSurvey({ ...object, kind: "Cluster and nebula" }, 206), false);
+  assert.equal(wideFieldSurvey(object, 206), false);
 });

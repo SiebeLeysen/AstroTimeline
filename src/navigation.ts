@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 export type Page = "timeline" | "planner" | "library" | "events" | "equipment" | "settings";
 
-export type LibraryTab = "photos" | "targets" | "sessions";
+export type LibraryTab = "photos" | "targets" | "sessions" | "sky";
 
 // What another page asked the library to show when it opens. Each request has its own id,
 // so it is applied once even if the receiving view mounts later or remounts.

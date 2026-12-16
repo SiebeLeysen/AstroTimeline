@@ -1,0 +1,246 @@
+/* Library › Sky: the all-sky atlas of targets by constellation. The chart stays dark in
+   both appearances, like a printed star atlas. */
+.sky-page {
+  padding-bottom: 40px;
+}
+
+.sky-page-loading {
+  padding: 16px var(--page-x);
+}
+
+.sky-atlas {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px var(--page-x) 0;
+}
+
+.sky-atlas-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sky-atlas-stats > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 130px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.sky-atlas-stats strong {
+  font-size: var(--fs-xl);
+}
+
+.sky-atlas-stats span {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.sky-atlas-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1000px) {
+  .sky-atlas-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sky-atlas-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.sky-atlas-bg {
+  fill: #070c1c;
+}
+
+.sky-atlas-grid {
+  stroke: rgba(148, 163, 184, 0.12);
+  stroke-width: 1;
+}
+
+.sky-atlas-equator {
+  stroke: rgba(148, 163, 184, 0.28);
+  stroke-dasharray: 6 6;
+}
+
+.sky-atlas-axis {
+  fill: rgba(148, 163, 184, 0.6);
+  font-size: 12px;
+}
+
+.sky-atlas-figure {
+  cursor: pointer;
+}
+
+.sky-atlas-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.sky-atlas-line {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 1.2;
+}
+
+.sky-atlas-label {
+  fill: rgba(203, 213, 225, 0.4);
+  font-size: 11px;
+}
+
+.sky-atlas-figure:hover .sky-atlas-line {
+  stroke: rgba(255, 255, 255, 0.5);
+}
+
+.sky-atlas-figure.covered .sky-atlas-line {
+  stroke: rgba(74, 222, 128, 0.7);
+  stroke-width: 1.6;
+}
+
+.sky-atlas-figure.covered .sky-atlas-label {
+  fill: #86efac;
+  font-weight: 600;
+}
+
+.sky-atlas-figure.selected .sky-atlas-line {
+  stroke: #fde68a;
+  stroke-width: 2.2;
+}
+
+.sky-atlas-figure.selected .sky-atlas-label {
+  fill: #fde68a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sky-atlas-target {
+  cursor: pointer;
+}
+
+.sky-atlas-dot {
+  fill: #4ade80;
+  fill-opacity: 0.85;
+  stroke: #052e16;
+  stroke-width: 1;
+}
+
+.sky-atlas-target:hover .sky-atlas-dot {
+  fill: #bbf7d0;
+}
+
+.sky-atlas-under {
+  fill: none;
+  stroke: #fbbf24;
+  stroke-width: 1.5;
+}
+
+.sky-atlas-name {
+  fill: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #070c1c;
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+.sky-atlas-legend {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+}
+
+.sky-atlas-panel {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.sky-atlas-panel h3 {
+  margin: 0;
+}
+
+.sky-atlas-panel h4 {
+  margin: 16px 0 6px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sky-atlas-panel > p {
+  margin: 4px 0 10px;
+}
+
+.sky-atlas-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sky-atlas-list button,
+.sky-atlas-ideas li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.sky-atlas-list button {
+  cursor: pointer;
+}
+
+.sky-atlas-list button:hover {
+  background: var(--surface-light);
+}
+
+.sky-atlas-list small {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.sky-atlas-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sky-atlas-chips small {
+  margin-left: 4px;
+  opacity: 0.7;
+}
+
+/* Long names keep the full width; details go underneath rather than squeezing them. */
+.sky-atlas-list span {
+  flex: 1;
+  min-width: 0;
+}
+
+.sky-atlas-ideas li {
+  flex-direction: column;
+  gap: 0;
+}

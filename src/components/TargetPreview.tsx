@@ -19,6 +19,14 @@ interface Props {
   onRetry?: () => void;
 }
 
+// Over wider fields DSS2 averages faint stars away, so star clusters come from the Mellinger
+// mosaic. Nebulae and galaxies keep DSS2, which shows them better even when wide.
+export const WIDE_FIELD_ARCMIN = 120;
+
+export function wideFieldSurvey(object: CatalogObject, fovArcmin: number) {
+  return fovArcmin > WIDE_FIELD_ARCMIN && /cluster/i.test(object.kind) && !/nebula/i.test(object.kind);
+}
+
 export function previewFovArcmin(object: CatalogObject, fov?: Fov | null) {
   const frame = fov ? Math.max(fov.widthArcmin, fov.heightArcmin) * 1.4 : 0;
 
@@ -53,6 +61,7 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
       decDeg: object.dec_degrees,
       fovArcmin,
       size: compact ? 192 : 500,
+      wideField: wideFieldSurvey(object, fovArcmin),
     };
 
     setLoading(true);
@@ -91,13 +100,15 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
       active = false;
       subscription.release();
     };
-  }, [compact, near, fovArcmin, object.name, object.ra_hours, object.dec_degrees, retry]);
+  }, [compact, near, fovArcmin, object.name, object.kind, object.ra_hours, object.dec_degrees, retry]);
 
   const frameWidth = fov ? (Math.max(fov.widthArcmin, fov.heightArcmin) / fovArcmin) * 100 : 0;
   const frameHeight = fov ? (Math.min(fov.widthArcmin, fov.heightArcmin) / fovArcmin) * 100 : 0;
   const source = preview?.image.source === "skyview"
     ? "DSS2 red survey from NASA SkyView (monochrome)"
-    : "DSS2 colour survey from CDS";
+    : wideFieldSurvey(object, fovArcmin)
+      ? "Mellinger colour mosaic from CDS"
+      : "DSS2 colour survey from CDS";
   const retryButton = (
     <button
       type="button"
@@ -116,7 +127,8 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
 
   return (
     <div ref={ref}>
-      <div className={`sheet-preview ${!preview && loading ? "loading-shimmer" : ""}`} title={preview ? source : "Survey preview"}>
+      <div className={`sheet-preview ${!preview && loading ? "loading-shimmer" : ""}`}
+        title={preview ? `${source}${fov ? "; dashed frame: your field of view" : ""}` : "Survey preview"}>
         {!preview && loading && (
           <div className="sheet-preview-message" role="status">{compact ? "Loading..." : "Loading preview..."}</div>
         )}
@@ -128,6 +140,7 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
         )}
         {preview && (
           <img
+            className="survey-stretch"
             src={`data:image/jpeg;base64,${preview.image.data}`}
             alt={`${object.common_name || object.name} ${source}`}
             width={compact ? 192 : 500}
@@ -146,6 +159,7 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
                 decDeg: object.dec_degrees,
                 fovArcmin,
                 size: preview.size,
+                wideField: wideFieldSurvey(object, fovArcmin),
               }, preview.image).catch((cacheError) => {
                 console.error("Could not remove the invalid survey preview:", cacheError);
                 if (repairId.current === currentRepair) {
@@ -157,7 +171,7 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
             }}
           />
         )}
-        {preview && fov && !compact && (
+        {preview && fov && (
           <div className="sheet-frame" style={{ width: `${frameWidth}%`, height: `${frameHeight}%` }} />
         )}
       </div>

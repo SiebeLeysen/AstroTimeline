@@ -253,3 +253,19 @@
 .setup-row {
   align-items: center;
 }
+
+.planner-preview-source {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* DSS2 plates are dim and flat; a gamma stretch (SurveyStretchFilter) lifts faint stars,
+   then a touch of saturation brings back the colour. */
+.survey-stretch {
+  filter: url(#survey-stretch) saturate(1.25);
+}
+
+.planner-target-preview .sheet-frame {
+  border-width: 1px;
+}
