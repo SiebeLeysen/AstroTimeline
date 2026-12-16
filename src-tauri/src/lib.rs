@@ -704,6 +704,7 @@ pub fn run() {
                 survey_preview::delete_cached_survey_preview,
                 survey_preview::download_survey_preview,
                 image_service::save_png,
+                image_service::save_text,
                 choose_astap_program,
                 clear_astap_program,
                 relaunch_app,

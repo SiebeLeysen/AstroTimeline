@@ -202,6 +202,26 @@
   margin: 16px 0 20px;
 }
 
+.timeline-export-data {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-radius: 10px;
+}
+
+.timeline-export-data > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline-export-data p {
+  margin: 2px 0 0;
+  font-size: var(--fs-sm);
+}
+
 @media (max-width: 900px) {
   .timeline-export-pickers {
     grid-template-columns: minmax(0, 1fr);
