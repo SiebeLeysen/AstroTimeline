@@ -182,31 +182,30 @@ test("deduplicates searches, reuses results, and retains per-image credits", asy
 
 test("limits concurrent searches and cancels abandoned queued or active work", async () => {
   const calls = deferredFetch();
-  const requests = [2001, 2002, 2003, 2004, 2005, 2006, 2007].map((number) =>
+  const requests = [2001, 2002, 2003, 2004, 2005].map((number) =>
     acquireReferencePhotos({ name: `NGC ${number}`, commonName: "" }),
   );
-  assert.equal(calls.length, 4, "four lookups at a time");
+  assert.equal(calls.length, 2);
 
-  const cancelledQueued = assert.rejects(requests[6].promise, { name: "AbortError" });
-  requests[6].release();
+  const cancelledQueued = assert.rejects(requests[4].promise, { name: "AbortError" });
+  requests[4].release();
   await cancelledQueued;
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 2);
 
   const cancelledActive = assert.rejects(requests[0].promise, { name: "AbortError" });
   requests[0].release();
   await cancelledActive;
   await tick();
-  assert.equal(calls.length, 5);
-  assert.match(new URL(calls[4].url).searchParams.get("gsrsearch"), /NGC 2005/);
+  assert.equal(calls.length, 3);
+  assert.match(new URL(calls[2].url).searchParams.get("gsrsearch"), /NGC 2003/);
   calls[1].resolve(ok(response(page("File:NGC 2002 RGB.jpg"))));
   await tick();
-  assert.equal(calls.length, 6);
-  assert.match(new URL(calls[5].url).searchParams.get("gsrsearch"), /NGC 2006/);
-  assert.ok(calls.every((call) => !call.url.includes("2007")));
-  for (const [index, number] of [[2, 2003], [3, 2004], [4, 2005], [5, 2006]]) {
-    calls[index].resolve(ok(response(page(`File:NGC ${number} RGB.jpg`))));
-  }
-  await Promise.all(requests.slice(1, 6).map((request) => request.promise));
+  assert.equal(calls.length, 4);
+  assert.match(new URL(calls[3].url).searchParams.get("gsrsearch"), /NGC 2004/);
+  assert.ok(calls.every((call) => !call.url.includes("2005")));
+  calls[2].resolve(ok(response(page("File:NGC 2003 RGB.jpg"))));
+  calls[3].resolve(ok(response(page("File:NGC 2004 RGB.jpg"))));
+  await Promise.all(requests.slice(1, 4).map((request) => request.promise));
   requests.forEach((request) => request.release());
   await tick();
 });
@@ -346,4 +345,19 @@ test("in a catalogue category, files that name the object come first and landsca
     page("File:NGC752.jpg", { info: { thumburl: "https://upload.wikimedia.org/ngc752.jpg" } }),
   ), { name: "NGC 752", commonName: "" }, false, true);
   assert.deepEqual(photos.map((p) => p.url), ["https://upload.wikimedia.org/ngc752.jpg", "https://upload.wikimedia.org/sky.jpg"]);
+});
+
+test("a refused lookup is retried once after a pause before it is reported", async () => {
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    return attempts === 1
+      ? { ok: false, status: 403, headers: new Headers() }
+      : ok(response(page("File:NGC 3010 RGB.jpg")));
+  };
+  const subscription = acquireReferencePhotos({ name: "NGC 3010", commonName: "" });
+  assert.equal((await subscription.promise).length, 1);
+  subscription.release();
+  assert.equal(attempts, 2);
+  await tick();
 });
