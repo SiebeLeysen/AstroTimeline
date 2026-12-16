@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { TimelineItem } from "../types/timeline";
+import { bestPhoto, groupNights } from "../components/timeline/nightLayout";
+import type { Gear, PhotoGear } from "./gearService";
+import type { StoredSession } from "./sessionService";
+import { formatDuration } from "../utils/format";
 
 export interface TimelineExportOptions {
   scale: 1 | 2;
@@ -23,6 +27,75 @@ export function timelineExportSignature(items: TimelineItem[]) {
       item.id, item.title, item.timestamp.getTime(), item.filePath, item.description,
     ]),
   );
+}
+
+// What the poster knows about each night beyond its photos; any part may be missing.
+export interface ExportContext {
+  sessions?: readonly StoredSession[];
+  gear?: readonly Gear[];
+  photoGear?: readonly PhotoGear[];
+}
+
+// One card on the poster: an observing night, shown by its most finished photo.
+export interface ExportNight {
+  key: string;
+  date: Date;
+  cover: TimelineItem;
+  photos: TimelineItem[];
+  targets: string[];
+  seconds: number;
+  gear: string[];
+  notes: string;
+}
+
+const GEAR_ORDER: Record<string, number> = { telescope: 0, camera: 1, mount: 2, filter: 3, accessory: 4 };
+
+export function exportNights(items: TimelineItem[], context: ExportContext = {}): ExportNight[] {
+  const sessions = new Map((context.sessions ?? []).map((session) => [session.night, session]));
+  const gearById = new Map((context.gear ?? []).map((gear) => [gear.id, gear]));
+  const photoGear = new Map<string, string[]>();
+  for (const link of context.photoGear ?? []) {
+    photoGear.set(link.photo_id, [...(photoGear.get(link.photo_id) ?? []), link.gear_id]);
+  }
+
+  return groupNights(sortExportItems(items.filter((item) => item.type === "photo"))).map((night) => {
+    const session = sessions.get(night.key);
+    const gearIds = new Set([
+      ...(session?.gear_ids ?? []),
+      ...night.photos.flatMap((photo) => photoGear.get(photo.id) ?? []),
+    ]);
+    // Scope and camera say what took the photo; mounts, filters and extras crowd a card.
+    const gear = [...gearIds]
+      .map((id) => gearById.get(id))
+      .filter((g): g is Gear => !!g && (g.kind === "telescope" || g.kind === "camera"))
+      .sort((a, b) => GEAR_ORDER[a.kind] - GEAR_ORDER[b.kind] || a.name.localeCompare(b.name))
+      .map((g) => g.name);
+    const descriptions = night.photos.map((photo) => photo.description?.trim() ?? "").filter(Boolean);
+
+    return {
+      key: night.key,
+      date: night.date,
+      // Prefer a photo whose original can be loaded, so one missing file does not block a night.
+      cover: bestPhoto(night.photos.filter((photo) => photo.filePath)) ?? bestPhoto(night.photos),
+      photos: night.photos,
+      targets: [...new Set(night.photos.map((photo) => photo.title.trim() || "Untitled Target"))],
+      // Photos record their own integration; the session total stands in when they do not.
+      seconds: night.seconds || session?.light_seconds || 0,
+      gear,
+      notes: session?.notes.trim() || [...new Set(descriptions)].join(" "),
+    };
+  });
+}
+
+export function nightLabel(date: Date) {
+  return `Night of ${date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`;
+}
+
+export function nightStats(night: ExportNight) {
+  return [
+    night.seconds > 0 ? `${formatDuration(night.seconds)} integration` : "",
+    night.photos.length > 1 ? `${night.photos.length} photos` : "",
+  ].filter(Boolean).join(" / ");
 }
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number) {
@@ -67,12 +140,14 @@ export async function renderTimelineExport(
   items: TimelineItem[],
   options: TimelineExportOptions,
   onProgress: (done: number, total: number) => void = () => {},
+  context: ExportContext = {},
 ): Promise<Blob> {
-  const sorted = sortExportItems(items.filter((item) => item.type === "photo"));
-  if (!sorted.length) throw new Error("Select at least one photo on the timeline.");
-  if (sorted.some((item) => !Number.isFinite(item.timestamp.getTime()))) {
+  const photos = items.filter((item) => item.type === "photo");
+  if (!photos.length) throw new Error("Select at least one photo on the timeline.");
+  if (photos.some((item) => !Number.isFinite(item.timestamp.getTime()))) {
     throw new Error("A selected item has an invalid date. Correct its date before exporting.");
   }
+  const nights = exportNights(photos, context);
 
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
@@ -84,7 +159,7 @@ export async function renderTimelineExport(
   const maxImageWidth = horizontal ? 500 : 728;
   const maxImageHeight = 640;
   const entries: {
-    item: TimelineItem; img: HTMLImageElement; title: string[]; notes: string[];
+    night: ExportNight; img: HTMLImageElement; title: string[]; details: string[]; notes: string[];
     width: number; height: number; imageWidth: number; imageHeight: number;
     x: number; y: number; side: number;
   }[] = [];
@@ -97,7 +172,7 @@ export async function renderTimelineExport(
   }
 
   try {
-    onProgress(0, sorted.length);
+    onProgress(0, nights.length);
     const next = [horizontal ? margin : 180, horizontal ? margin : 180];
     let previous = -Infinity;
     let previousWidth = 0;
@@ -106,7 +181,8 @@ export async function renderTimelineExport(
     let bottomHeight = 0;
     let end = 0;
 
-    for (const [index, item] of sorted.entries()) {
+    for (const [index, night] of nights.entries()) {
+      const item = night.cover;
       let img: HTMLImageElement;
       try {
         img = await loadExportImage(item, Math.ceil(Math.max(maxImageWidth, maxImageHeight) * scale));
@@ -119,13 +195,16 @@ export async function renderTimelineExport(
       // Keep captions readable even for extremely narrow photos.
       const width = Math.max(240, imageWidth) + 32;
       ctx.font = "600 26px Helvetica, Arial, sans-serif";
-      const title = wrapText(ctx, item.title.trim() || "Untitled Target", width - 32);
+      const title = wrapText(ctx, night.targets.join(" / "), width - 32);
       ctx.font = "18px Helvetica, Arial, sans-serif";
+      const details = [nightStats(night), night.gear.join(" + ")]
+        .filter(Boolean)
+        .flatMap((line) => wrapText(ctx, line, width - 32));
       const notes = options.descriptions
-        ? wrapText(ctx, item.description ?? "", width - 32)
+        ? wrapText(ctx, night.notes, width - 32)
         : [];
       const height = imageHeight + 48 + title.length * 32 +
-        (options.dates ? 32 : 0) + notes.length * 24;
+        (options.dates ? 32 : 0) + details.length * 24 + (notes.length ? 8 : 0) + notes.length * 24;
       const side = index % 2;
       const position = horizontal
         ? Math.max(next[side], previous + previousWidth / 2 + 40)
@@ -138,14 +217,14 @@ export async function renderTimelineExport(
       if (side === 0) topHeight = Math.max(topHeight, height);
       else bottomHeight = Math.max(bottomHeight, height);
       entries.push({
-        item, img, title, notes, width, height, imageWidth, imageHeight, side,
+        night, img, title, details, notes, width, height, imageWidth, imageHeight, side,
         x: horizontal ? position : side === 0 ? 820 - width : 1100,
         y: horizontal ? 0 : position,
       });
       // Reject incrementally, before loading an unbounded number of original images.
       checkSize(horizontal ? Math.max(1920, end) : 1920,
         horizontal ? 180 + topHeight + 140 + bottomHeight + 90 : end + 90);
-      onProgress(index + 1, sorted.length);
+      onProgress(index + 1, nights.length);
     }
 
     const axisX = 960;
@@ -164,7 +243,7 @@ export async function renderTimelineExport(
     ctx.fillText("My AstroTimeline", margin, 76);
     ctx.fillStyle = "#94a3b8";
     ctx.font = "20px Helvetica, Arial, sans-serif";
-    ctx.fillText(`${sorted.length} photos / A journey through the night sky`, margin, 116);
+    ctx.fillText(posterSummary(nights), margin, 116);
     ctx.textBaseline = "top";
 
     ctx.strokeStyle = "#3b82f6";
@@ -175,7 +254,7 @@ export async function renderTimelineExport(
     ctx.stroke();
 
     for (const entry of entries) {
-      const { item, img, title, notes, x, width, height, imageWidth, imageHeight, side } = entry;
+      const { night, img, title, details, notes, x, width, height, imageWidth, imageHeight, side } = entry;
       const y = horizontal ? side === 0 ? axisY - 70 - height : axisY + 70 : entry.y;
       const markerX = horizontal ? x + width / 2 : axisX;
       const markerY = horizontal ? axisY : y + imageHeight / 2 + 16;
@@ -203,13 +282,18 @@ export async function renderTimelineExport(
       if (options.dates) {
         ctx.fillStyle = "#93c5fd";
         ctx.font = "18px Helvetica, Arial, sans-serif";
-        ctx.fillText(item.timestamp.toLocaleDateString(undefined, {
-          year: "numeric", month: "short", day: "numeric",
-        }), x + 16, textY + 4);
+        ctx.fillText(nightLabel(night.date), x + 16, textY + 4);
         textY += 32;
       }
-      ctx.fillStyle = "#b8c5d9";
+      ctx.fillStyle = "#cbd5e1";
       ctx.font = "18px Helvetica, Arial, sans-serif";
+      for (const line of details) {
+        ctx.fillText(line, x + 16, textY);
+        textY += 24;
+      }
+      if (notes.length) textY += 8;
+      ctx.fillStyle = "#b8c5d9";
+      ctx.font = "italic 18px Helvetica, Arial, sans-serif";
       for (const line of notes) {
         ctx.fillText(line, x + 16, textY);
         textY += 24;
@@ -221,13 +305,13 @@ export async function renderTimelineExport(
       ctx.fill();
       if (options.dates) {
         ctx.font = "600 20px Helvetica, Arial, sans-serif";
-        ctx.fillText(String(item.timestamp.getFullYear()), markerX + 18, markerY - 32);
+        ctx.fillText(String(night.date.getFullYear()), markerX + 18, markerY - 32);
       }
     }
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = "18px Helvetica, Arial, sans-serif";
-    ctx.fillText("AstroTimeline / Original-file images / Spacing is not to time scale", margin, footerY);
+    ctx.fillText("AstroTimeline / One card per observing night / Spacing is not to time scale", margin, footerY);
 
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((blob) => {
@@ -240,6 +324,18 @@ export async function renderTimelineExport(
     canvas.width = 0;
     canvas.height = 0;
   }
+}
+
+export function posterSummary(nights: ExportNight[]) {
+  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const targets = new Set(nights.flatMap((night) => night.targets)).size;
+  const seconds = nights.reduce((total, night) => total + night.seconds, 0);
+
+  return [
+    plural(nights.length, "night"),
+    plural(targets, "target"),
+    seconds > 0 ? `${formatDuration(seconds)} integration` : "",
+  ].filter(Boolean).join(" / ");
 }
 
 // The backend shows the save dialog and writes the file; resolves to false if cancelled.
