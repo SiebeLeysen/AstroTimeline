@@ -12,10 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::database::app_data_dir;
 
 const MAX_IMAGE_BYTES: u64 = 2_000_000;
-// Above this field, DSS2 is resampled so coarsely that faint stars average into the sky and
-// open clusters come out black. The Mellinger mosaic was made for wide fields and keeps them.
-// Keep in step with WIDE_FIELD_ARCMIN in TargetPreview.tsx.
-const WIDE_FIELD_ARCMIN: f64 = 120.0;
+// Over wide fields DSS2 is resampled so coarsely that faint stars average into the sky and
+// star clusters come out black. The Mellinger mosaic, made for wide fields, keeps them; it is
+// fainter on nebulae, so the frontend asks for it (wide_field) only for clusters.
 const MAX_CACHE_BYTES: u64 = ((MAX_IMAGE_BYTES + 2) / 3) * 4 + 4096;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
@@ -43,6 +42,7 @@ struct SurveyRequest {
     dec_deg: f64,
     fov_arcmin: f64,
     size: u32,
+    wide_field: bool,
 }
 
 impl SurveyRequest {
@@ -60,18 +60,25 @@ impl SurveyRequest {
             return Err("Invalid survey image size".into());
         }
 
-        Ok(Self { ra_deg, dec_deg, fov_arcmin, size })
+        Ok(Self { ra_deg, dec_deg, fov_arcmin, size, wide_field: false })
+    }
+
+    fn wide(mut self, wide_field: Option<bool>) -> Self {
+        self.wide_field = wide_field.unwrap_or(false);
+        self
     }
 
     fn key(&self) -> String {
-        format!(
+        let key = format!(
             "{:.5}:{:.5}:{:.4}:{}",
             self.ra_deg, self.dec_deg, self.fov_arcmin / 60.0, self.size
-        )
+        );
+        // Earlier DSS2 keys stay as they were, so their cached copies remain valid.
+        if self.wide_field { format!("{key}:mellinger") } else { key }
     }
 
     fn colour_hips(&self) -> &'static str {
-        if self.fov_arcmin > WIDE_FIELD_ARCMIN { "CDS/P/Mellinger/color" } else { "CDS/P/DSS2/color" }
+        if self.wide_field { "CDS/P/Mellinger/color" } else { "CDS/P/DSS2/color" }
     }
 
     fn url(&self, source: SurveySource) -> Result<reqwest::Url, String> {
@@ -121,10 +128,6 @@ fn cache_file(dir: &Path, request: &SurveyRequest, source: SurveySource) -> Path
     let mut hasher = DefaultHasher::new();
     request.key().hash(&mut hasher);
     source.hash(&mut hasher);
-    // Wide fields changed survey; hashing it keeps older DSS2 copies from being served for them.
-    if source == SurveySource::Cds && request.colour_hips() != "CDS/P/DSS2/color" {
-        request.colour_hips().hash(&mut hasher);
-    }
     dir.join(format!("{:016x}.json", hasher.finish()))
 }
 
@@ -291,8 +294,9 @@ pub async fn get_cached_survey_preview(
     dec_deg: f64,
     fov_arcmin: f64,
     size: u32,
+    wide_field: Option<bool>,
 ) -> Result<Option<SurveyPreview>, String> {
-    let request = SurveyRequest::new(ra_deg, dec_deg, fov_arcmin, size)?;
+    let request = SurveyRequest::new(ra_deg, dec_deg, fov_arcmin, size)?.wide(wide_field);
     tauri::async_runtime::spawn_blocking(move || read_cached(&cache_dir()?, &request))
         .await
         .map_err(|error| error.to_string())?
@@ -304,9 +308,10 @@ pub async fn delete_cached_survey_preview(
     dec_deg: f64,
     fov_arcmin: f64,
     size: u32,
+    wide_field: Option<bool>,
     source: SurveySource,
 ) -> Result<(), String> {
-    let request = SurveyRequest::new(ra_deg, dec_deg, fov_arcmin, size)?;
+    let request = SurveyRequest::new(ra_deg, dec_deg, fov_arcmin, size)?.wide(wide_field);
     tauri::async_runtime::spawn_blocking(move || remove_cached(&cache_dir()?, &request, source))
         .await
         .map_err(|error| error.to_string())?
@@ -318,9 +323,10 @@ pub async fn download_survey_preview(
     dec_deg: f64,
     fov_arcmin: f64,
     size: u32,
+    wide_field: Option<bool>,
     source: SurveySource,
 ) -> Result<SurveyPreview, String> {
-    let request = SurveyRequest::new(ra_deg, dec_deg, fov_arcmin, size)?;
+    let request = SurveyRequest::new(ra_deg, dec_deg, fov_arcmin, size)?.wide(wide_field);
     let preview = download(client()?, request.url(source)?, &request, source).await?;
     let dir = cache_dir()?;
     let cached = preview.clone();
@@ -356,9 +362,10 @@ mod tests {
         assert!(request.url(SurveySource::Unwise).is_err());
         let cds_params: Vec<_> = cds.query_pairs().collect();
         assert!(cds_params.iter().any(|(key, value)| key == "fov" && value == "2.8000"));
-        assert!(cds_params.iter().any(|(key, value)| key == "hips" && value == "CDS/P/Mellinger/color"));
-        let narrow = SurveyRequest::new(83.82, -5.391, 60.0, 192).unwrap().url(SurveySource::Cds).unwrap();
-        assert!(narrow.query_pairs().any(|(key, value)| key == "hips" && value == "CDS/P/DSS2/color"));
+        assert!(cds_params.iter().any(|(key, value)| key == "hips" && value == "CDS/P/DSS2/color"));
+        let wide = SurveyRequest::new(83.82, -5.391, 168.0, 192).unwrap().wide(Some(true));
+        assert!(wide.url(SurveySource::Cds).unwrap().query_pairs().any(|(key, value)| key == "hips" && value == "CDS/P/Mellinger/color"));
+        assert_ne!(wide.key(), request.key(), "wide-field previews are cached apart");
         let sky_params: Vec<_> = skyview.query_pairs().collect();
         assert!(sky_params.iter().any(|(key, value)| key == "Position" && value == "83.82000,-5.39100"));
         assert!(sky_params.iter().any(|(key, value)| key == "Survey" && value == "DSS2 Red"));

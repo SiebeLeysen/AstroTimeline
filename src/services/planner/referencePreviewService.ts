@@ -32,7 +32,8 @@ const pending = new Map<string, PendingReference>();
 const queue: PendingReference[] = [];
 const MAX_CACHE = 100;
 const MAX_ACTIVE = 2;
-const TIMEOUT_MS = 5000;
+// Up to three requests per name: search, category listing, broader search.
+const TIMEOUT_MS = 12000;
 let active = 0;
 
 function categoryName(name: string) {
@@ -179,31 +180,33 @@ export function referencePhotosFromResponse(
 
 const SEARCH_TOO_BUSY = /too busy|HTTP 50[234]/i;
 
-// Full-text search is rationed on Commons and answers "Search is currently too busy" under
-// load; listing the category's files directly is not, so it stands in for the search then.
-// The infrared, false-colour, diagram and licence checks still apply to every listed file.
-async function searchCategory(
+// Search for files in the object's category whose names identify it. The first pass asks
+// for "RGB" files; a later pass accepts any file whose metadata shows colour.
+function searchCategory(
   category: string,
   target: ReferenceTarget,
   signal: AbortSignal,
   requireColourEvidence: boolean,
 ) {
-  try {
-    return await queryCommons({
-      generator: "search",
-      gsrsearch: `incategory:"${category}"${requireColourEvidence ? "" : " RGB"}`,
-      gsrnamespace: "6",
-      gsrlimit: "10",
-    }, target, signal, requireColourEvidence);
-  } catch (error) {
-    if (signal.aborted || !SEARCH_TOO_BUSY.test(String(error))) throw error;
-    return queryCommons({
-      generator: "categorymembers",
-      gcmtitle: `Category:${category}`,
-      gcmtype: "file",
-      gcmlimit: "30",
-    }, target, signal, false, true);
-  }
+  return queryCommons({
+    generator: "search",
+    gsrsearch: `incategory:"${category}"${requireColourEvidence ? "" : " RGB"}`,
+    gsrnamespace: "6",
+    gsrlimit: "10",
+  }, target, signal, requireColourEvidence);
+}
+
+// Every file in the object's own category belongs to it whatever its name ("Heart and Soul
+// nebulae.jpg" for IC 1848), which search's name check misses. Listing is also not rationed
+// like full-text search, which answers "Search is currently too busy" under load. The
+// infrared, false-colour, diagram and licence checks still apply.
+function listCategory(category: string, target: ReferenceTarget, signal: AbortSignal) {
+  return queryCommons({
+    generator: "categorymembers",
+    gcmtitle: `Category:${category}`,
+    gcmtype: "file",
+    gcmlimit: "30",
+  }, target, signal, false, true);
 }
 
 async function queryCommons(
@@ -265,11 +268,15 @@ async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
   try {
     const errors: string[] = [];
     let categories = entry.categories;
-    for (const requireColourEvidence of [false, true]) {
+    // Search for RGB files, then list each remaining category, then search for any colour file.
+    for (const step of ["rgb", "list", "colour"] as const) {
       const emptyCategories: string[] = [];
       for (const category of categories) {
         try {
-          const found = await searchCategory(category, entry.target, entry.controller.signal, requireColourEvidence);
+          const signal = entry.controller.signal;
+          const found = step === "list"
+            ? await listCategory(category, entry.target, signal)
+            : await searchCategory(category, entry.target, signal, step === "colour");
           if (entry.controller.signal.aborted) {
             if (timedOut) throw new Error("Wikimedia Commons reference photo lookup timed out");
             throw new DOMException("Reference photo no longer needed", "AbortError");
@@ -286,7 +293,9 @@ async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
             if (timedOut) throw new Error("Wikimedia Commons reference photo lookup timed out");
             throw new DOMException("Reference photo no longer needed", "AbortError");
           }
-          errors.push(String(error));
+          // A busy search is not a failure while the category listing can still answer.
+          if (step !== "colour" && SEARCH_TOO_BUSY.test(String(error))) emptyCategories.push(category);
+          else errors.push(String(error));
         }
       }
       categories = emptyCategories;
