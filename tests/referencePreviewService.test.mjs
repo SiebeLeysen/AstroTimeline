@@ -278,17 +278,22 @@ test("lists the category's files when Commons search is too busy", async () => {
     if (params.get("generator") === "search") {
       return ok({ error: { code: "search-too-busy", info: "Search is currently too busy. Please try again later." } });
     }
-    assert.equal(params.get("gcmtitle"), "Category:NGC 3005");
+    assert.equal(params.get("gcmtitle"), "Category:IC 1848");
     assert.equal(params.get("gcmtype"), "file");
     return ok(response(
-      page("File:NGC 3005 mono.jpg", { metadata: { ImageDescription: value("A luminance frame.") } }),
-      page("File:NGC 3005 colour.jpg", { metadata: { ImageDescription: value("A colour photograph.") } }),
+      page("File:Heart and Soul nebulae.jpg", {
+        metadata: { ImageDescription: value("A wide view.") },
+        info: { thumburl: "https://upload.wikimedia.org/heart.jpg" },
+      }),
+      page("File:Ic1848s.jpg", { info: { thumburl: "https://upload.wikimedia.org/ic1848s.jpg" } }),
+      page("File:IC 1848 Spitzer infrared.jpg"),
+      page("File:IC 1848 unlicensed.jpg", { metadata: { LicenseShortName: value("All rights reserved") } }),
     ));
   };
-  const subscription = acquireReferencePhotos({ name: "NGC 3005", commonName: "" });
+  const subscription = acquireReferencePhotos({ name: "IC 1848", commonName: "" });
   const photos = await subscription.promise;
   subscription.release();
-  assert.equal(photos.length, 1, "only files with colour evidence are taken from a plain listing");
+  assert.equal(photos.length, 2, "any name in the object's category, but still no infrared or unlicensed files");
   assert.deepEqual(urls, ["search", "categorymembers"]);
   await tick();
 });

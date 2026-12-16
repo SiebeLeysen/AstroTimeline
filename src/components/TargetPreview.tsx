@@ -19,6 +19,9 @@ interface Props {
   onRetry?: () => void;
 }
 
+// Wider fields come from the Mellinger mosaic; keep in step with survey_preview.rs.
+export const WIDE_FIELD_ARCMIN = 120;
+
 export function previewFovArcmin(object: CatalogObject, fov?: Fov | null) {
   const frame = fov ? Math.max(fov.widthArcmin, fov.heightArcmin) * 1.4 : 0;
 
@@ -97,7 +100,9 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
   const frameHeight = fov ? (Math.min(fov.widthArcmin, fov.heightArcmin) / fovArcmin) * 100 : 0;
   const source = preview?.image.source === "skyview"
     ? "DSS2 red survey from NASA SkyView (monochrome)"
-    : "DSS2 colour survey from CDS";
+    : fovArcmin > WIDE_FIELD_ARCMIN
+      ? "Mellinger colour mosaic from CDS"
+      : "DSS2 colour survey from CDS";
   const retryButton = (
     <button
       type="button"
