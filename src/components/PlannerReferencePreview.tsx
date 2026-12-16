@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import type { Fov } from "../services/planner/planner";
@@ -81,6 +82,28 @@ export function PlannerReferencePreview({ object, fov, near, commonNameIsUnique 
   }, [near, object.name, object.common_name, object.kind, commonNameIsUnique, retry]);
 
   const photo = photos[index];
+  const [imageData, setImageData] = useState<{ url: string; data: string } | null>(null);
+
+  // The thumbnail comes through the app, not the web view, which was very slow to fetch it.
+  useEffect(() => {
+    if (!photo) return;
+    let active = true;
+    const skip = (error: unknown) => {
+      if (!active) return;
+      console.error("Could not load reference photo:", photo.fileUrl, error);
+      setIndex((current) => current + 1);
+      if (index + 1 >= photos.length) setFailed(true);
+    };
+    invoke<string>("load_reference_image", { url: photo.url }).then(
+      (data) => active && setImageData({ url: photo.url, data }),
+      skip,
+    );
+    return () => {
+      active = false;
+    };
+  }, [photo, index, photos.length]);
+
+  const src = imageData?.url === photo?.url ? imageData?.data : undefined;
   const loaded = photo && loadedUrl === photo.url;
   const retryReference = () => {
     setFailed(false);
@@ -92,12 +115,12 @@ export function PlannerReferencePreview({ object, fov, near, commonNameIsUnique 
   return (
     <div className="planner-reference-swap">
       {!loaded && <TargetPreview object={object} fov={fov} compact onRetry={retryReference} />}
-      {photo && (
+      {photo && src && (
         <div className={loaded ? "" : "planner-reference-pending"} aria-hidden={!loaded}>
           <div className="sheet-preview planner-reference-photo" title="Reference photo; framing may differ from your setup">
             <img
               key={photo.url}
-              src={photo.url}
+              src={src}
               alt={`${object.common_name || object.name} reference astrophotograph`}
               decoding="async"
               onLoad={() => setLoadedUrl(photo.url)}
