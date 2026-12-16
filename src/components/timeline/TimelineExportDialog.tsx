@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { TimelineItem } from "../../types/timeline";
 import {
+  ExportContext,
+  exportNights,
   renderTimelineExport,
   saveTimelineExport,
   timelineExportSignature,
   TimelineExportOptions,
 } from "../../services/timelineExport";
 import { notify } from "../toast";
+import { listSessions } from "../../services/sessionService";
+import { getPhotoGear, listGear } from "../../services/gearService";
+import { exportLibraryData } from "../../services/dataExport";
 
 interface Props {
   items: TimelineItem[];
@@ -23,7 +28,9 @@ export function TimelineExportDialog({ items, onClose }: Props) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<{ blob: Blob; url: string; signature: string } | null>(null);
+  const [context, setContext] = useState<ExportContext | null>(null);
   const chosen = items.filter((item) => item.type === "photo");
+  const nightCount = exportNights(chosen).length;
   const signature = timelineExportSignature(chosen);
   const currentSignature = useRef(signature);
   const previousSignature = useRef(signature);
@@ -34,6 +41,22 @@ export function TimelineExportDialog({ items, onClose }: Props) {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
+  }, []);
+
+  // Sessions and gear add the night's setup and notes; the poster still works without them.
+  useEffect(() => {
+    let active = true;
+    const optional = <T,>(promise: Promise<T>, fallback: T) => promise.catch((e) => {
+      console.error("Could not load export details:", e);
+      return fallback;
+    });
+    Promise.all([optional(listSessions(), []), optional(listGear(), []), optional(getPhotoGear(), [])])
+      .then(([sessions, gear, photoGear]) => {
+        if (active) setContext({ sessions, gear, photoGear });
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -74,7 +97,7 @@ export function TimelineExportDialog({ items, onClose }: Props) {
         if (currentSignature.current === renderSignature) {
           setProgress(`Rendering ${done} of ${total}...`);
         }
-      });
+      }, context ?? {});
       if (currentSignature.current !== renderSignature) return;
 
       setPreview({ blob, url: URL.createObjectURL(blob), signature: renderSignature });
@@ -86,6 +109,19 @@ export function TimelineExportDialog({ items, onClose }: Props) {
     } finally {
       setBusy(false);
       setProgress("");
+    }
+  }
+
+  async function saveData(format: "csv" | "json") {
+    setBusy(true);
+    setError("");
+    try {
+      if (await exportLibraryData(format)) notify(format === "csv" ? "Sessions exported" : "Library data exported");
+    } catch (e) {
+      console.error("Data export failed:", e);
+      setError(`Could not export the data: ${String(e)}`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -127,8 +163,8 @@ export function TimelineExportDialog({ items, onClose }: Props) {
         </button>
       </div>
       <p className="muted">
-        {chosen.length} selected photo{chosen.length === 1 ? "" : "s"} on a connected timeline,
-        using original-file images and full target names. Events are never included.
+        {chosen.length} selected photo{chosen.length === 1 ? "" : "s"} from {nightCount} night{nightCount === 1 ? "" : "s"}.
+        Each night gets one card with its best photo, targets, integration and setup. Events are never included.
       </p>
 
       <fieldset disabled={busy} className="timeline-export-controls">
@@ -194,14 +230,22 @@ export function TimelineExportDialog({ items, onClose }: Props) {
           <h3>PNG preview</h3>
           <p className="muted">
             Follow the line {options.orientation === "horizontal" ? "from left to right" : "from top to bottom"}.
-            Cards fit each photo without cropping; spacing is not to time scale.
+            One card per night, showing its most finished photo uncropped; spacing is not to time scale.
           </p>
           <img src={currentPreview.url} alt="Exported timeline preview" />
         </div>
       )}
+      <div className="timeline-export-data">
+        <div>
+          <strong>Data</strong>
+          <p className="muted">All sessions and gear, not only the selected photos.</p>
+        </div>
+        <button className="close-button" disabled={busy} onClick={() => saveData("csv")}>Sessions CSV</button>
+        <button className="close-button" disabled={busy} onClick={() => saveData("json")}>Full JSON</button>
+      </div>
       <div className="modal-actions">
         <button className="cancel-button" disabled={busy} onClick={onClose}>Back to selection</button>
-        <button className="save-button" disabled={busy || !chosen.length} onClick={createPreview}>
+        <button className="save-button" disabled={busy || !chosen.length || !context} onClick={createPreview}>
           {busy && progress ? "Rendering..." : currentPreview ? "Refresh preview" : "Create preview"}
         </button>
         <button className="save-button" disabled={busy || !currentPreview} onClick={savePreview}>Save PNG</button>

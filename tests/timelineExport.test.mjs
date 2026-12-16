@@ -10,7 +10,9 @@ const server = await createServer({
 });
 after(() => server.close());
 
-const { renderTimelineExport, saveTimelineExport, sortExportItems, timelineExportKey, timelineExportSignature } =
+const {
+  exportNights, nightStats, renderTimelineExport, saveTimelineExport, sortExportItems, timelineExportKey, timelineExportSignature,
+} =
   await server.ssrLoadModule("/src/services/timelineExport.ts");
 const { timelineFilterKey } =
   await server.ssrLoadModule("/src/components/timeline/filters.ts");
@@ -22,7 +24,9 @@ const { bucketNights, groupNights } =
   await server.ssrLoadModule("/src/components/timeline/nightLayout.ts");
 
 const options = { scale: 2, orientation: "vertical", dates: true, descriptions: false };
-const photo = (id, date = "2025-01-02") => ({
+// Each photo without a date gets a night of its own, one day after the last.
+let nextDay = 0;
+const photo = (id, date = new Date(Date.UTC(2025, 0, 2 + nextDay++, 21))) => ({
   id, type: "photo", title: `Target ${id}`, timestamp: new Date(date),
   filePath: `${id}.tiff`, description: "Example notes",
 });
@@ -41,6 +45,7 @@ let imageSizes;
 let panels;
 
 beforeEach(() => {
+  nextDay = 0;
   calls = [];
   texts = [];
   drawings = [];
@@ -118,7 +123,9 @@ test("dialog only configures the photos chosen on the timeline", () => {
   const checkboxStates = [...markup.matchAll(/<input\b([^>]*type="checkbox"[^>]*)>/g)]
     .map((match) => match[1].includes('checked=""'));
   assert.deepEqual(checkboxStates, [true, false]);
-  assert.match(markup.replace(/<[^>]*>/g, ""), /2 selected photos/);
+  assert.match(markup.replace(/<[^>]*>/g, ""), /2 selected photos from 2 nights/);
+  assert.match(markup, /Sessions CSV/);
+  assert.match(markup, /Full JSON/);
   assert.ok(!markup.includes("Event custom"));
   assert.ok(!markup.includes("Event planned"));
   assert.match(markup, /<button[^>]*disabled=""[^>]*>Save PNG/);
@@ -252,9 +259,7 @@ test("wraps full long target names, including unbroken names", async () => {
 test("date and description options control exported text", async () => {
   await renderTimelineExport([photo("a")], { ...options, scale: 1, dates: false, descriptions: true });
   assert.ok(texts.includes("Example notes"));
-  assert.ok(!texts.includes(new Date("2025-01-02").toLocaleDateString(undefined, {
-    year: "numeric", month: "short", day: "numeric",
-  })));
+  assert.ok(!texts.some((text) => text.startsWith("Night of")));
 });
 
 test("rejects empty selections and invalid dates before loading files, stops oversized exports early", async () => {
@@ -316,6 +321,53 @@ test("surfaces canvas creation and PNG encoding failures", async () => {
   canvas.toBlob = (callback) => callback(null);
   await assert.rejects(renderTimelineExport([photo("a")], options), /Could not encode/);
   assert.equal(canvas.width, 0);
+});
+
+const gear = [
+  { id: "scope", kind: "telescope", name: "RedCat 51" },
+  { id: "cam", kind: "camera", name: "ASI2600MC" },
+  { id: "mount", kind: "mount", name: "AM5" },
+];
+
+test("one card per observing night, with its targets, integration, setup and night date", async () => {
+  const items = [
+    photo("m42", "2025-01-10T21:00:00"),
+    { ...photo("m43", "2025-01-11T02:00:00"), integrationSeconds: 5400, stage: "final" },
+    photo("m31", "2025-01-12T21:00:00"),
+  ];
+  const progress = [];
+  await renderTimelineExport(items, options, (done, total) => progress.push([done, total]), {
+    sessions: [{ night: "2025-01-10", gear_ids: ["scope", "mount"], light_seconds: 0, notes: "Clear and calm" }],
+    gear,
+    photoGear: [{ photo_id: "m43", gear_id: "cam" }],
+  });
+
+  assert.equal(drawings.length, 2, "two nights, two cards");
+  assert.deepEqual(calls.map((call) => call.args.path), ["m43.tiff", "m31.tiff"], "the most finished photo stands for the night");
+  assert.ok(texts.includes("Target m42 / Target m43"));
+  assert.ok(texts.includes(`Night of ${new Date(2025, 0, 10).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`));
+  assert.ok(texts.includes("1h 30m integration / 2 photos"));
+  assert.ok(texts.includes("RedCat 51 + ASI2600MC"), "scope and camera, not the mount");
+  assert.ok(texts.includes("2 nights / 3 targets / 1h 30m integration"));
+  assert.ok(!texts.includes("Clear and calm"), "notes only when asked for");
+  assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
+});
+
+test("session notes and totals fill in what the photos do not record", () => {
+  const [night] = exportNights([photo("a", "2025-01-10T21:00:00")], {
+    sessions: [{ night: "2025-01-10", gear_ids: [], light_seconds: 7200, notes: "  Windy  " }],
+  });
+  assert.equal(night.seconds, 7200);
+  assert.equal(night.notes, "Windy");
+  assert.equal(nightStats(night), "2h 0m integration");
+});
+
+test("a night is drawn from a photo with an original file when its best one has none", () => {
+  const [night] = exportNights([
+    { ...photo("final", "2025-01-10T22:00:00"), stage: "final", filePath: undefined },
+    photo("raw", "2025-01-10T21:00:00"),
+  ]);
+  assert.equal(night.cover.id, "raw");
 });
 
 function installFileReader() {
