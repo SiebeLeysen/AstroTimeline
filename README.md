@@ -132,4 +132,4 @@ database and file reading in `src-tauri/src/`.
 
 ## License
 
-Private project. All rights reserved.
+AstroTimeline is free software, licensed under the [GNU General Public License v3.0](LICENSE).
