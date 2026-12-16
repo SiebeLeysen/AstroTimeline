@@ -37,8 +37,8 @@ test("sessions CSV has one sorted row per night with gear named by kind", () => 
   const rows = csv.trim().split("\r\n").map((row) => row.split(","));
   assert.deepEqual(rows[0], SESSION_COLUMNS);
   assert.equal(rows[1][0], "2025-01-10");
-  assert.deepEqual(rows[1].slice(6, 11), ["60", "3.00", "RedCat 51", "ASI2600MC", ""]);
-  assert.equal(rows[1][11], "L-eXtreme");
+  assert.deepEqual(rows[1].slice(7, 12), ["60", "3.00", "RedCat 51", "ASI2600MC", ""]);
+  assert.equal(rows[1][12], "L-eXtreme");
   assert.equal(rows[2][0], "2025-02-01");
 });
 
@@ -55,4 +55,25 @@ test("JSON export is versioned and names the gear of sessions and photos", () =>
   assert.equal(json.exported_at, "2025-03-01T00:00:00.000Z");
   assert.deepEqual(json.sessions[0].gear, ["RedCat 51", "gone"]);
   assert.deepEqual(json.photos.map((p) => p.gear), [["ASI2600MC"], []]);
+});
+
+test("each night lists its targets from light subs and from photos taken that night", () => {
+  const csv = sessionsCsv({
+    gear: [],
+    sessions: [session("2025-01-10"), session("2025-01-11")],
+    targets: [{ id: "t42", name: "M42", description: "", goal_hours: 0 }],
+    subs: {
+      "2025-01-10": [
+        { frame_type: "Light", target_id: "t42", object_name: "m 42" },
+        { frame_type: "Light", target_id: null, object_name: "NGC 2024" },
+        { frame_type: "Dark", target_id: null, object_name: "Flat panel" },
+      ],
+    },
+    photos: [
+      { id: "p", file_path: "/m31.tif", capture_date: "2025-01-12T01:30:00", target_name: "M31" },
+    ],
+  });
+  const rows = csv.trim().split("\r\n").map((row) => row.split(","));
+  assert.equal(rows[1][1], "M42; NGC 2024");
+  assert.equal(rows[2][1], "M31", "a photo after midnight belongs to the evening before");
 });
