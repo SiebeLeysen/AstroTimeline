@@ -38,6 +38,18 @@ Download the latest release for macOS or Windows from the
 updates once per launch and asks before installing them. Updates are signed and refused if
 the signature does not match. On Linux, build it from source (see [For developers](#for-developers)).
 
+### First launch
+
+The app is not signed with an Apple or Microsoft developer certificate, so the system warns
+you the first time you open it. This is expected and only happens once.
+
+- **macOS:** Gatekeeper blocks the app. Right-click (or Control-click) AstroTimeline in
+  Applications and choose **Open**, then **Open** again. On macOS 15 (Sequoia) and later
+  that shortcut is gone: open the app once, close the warning, then go to
+  **System Settings > Privacy & Security** and click **Open Anyway**.
+- **Windows:** if SmartScreen shows "Windows protected your PC", click **More info**, then
+  **Run anyway**.
+
 ## Getting started
 
 1. **Import your photos.** Use *Import photos* on the Timeline's welcome card or in Library,
