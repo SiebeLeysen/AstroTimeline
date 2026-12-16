@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 import { TimelineItem } from "../types/timeline";
 
 export interface TimelineExportOptions {
@@ -243,13 +242,8 @@ export async function renderTimelineExport(
   }
 }
 
+// The backend shows the save dialog and writes the file; resolves to false if cancelled.
 export async function saveTimelineExport(blob: Blob): Promise<boolean> {
-  const path = await save({
-    defaultPath: "AstroTimeline.png",
-    filters: [{ name: "PNG image", extensions: ["png"] }],
-  });
-  if (!path) return false;
-
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -262,6 +256,5 @@ export async function saveTimelineExport(blob: Blob): Promise<boolean> {
     reader.onerror = () => reject(reader.error ?? new Error("Could not read the exported PNG."));
     reader.readAsDataURL(blob);
   });
-  await invoke("write_binary_file", { path, data });
-  return true;
+  return invoke<boolean>("save_png", { data, fileName: "AstroTimeline.png" });
 }

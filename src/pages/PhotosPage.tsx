@@ -29,7 +29,6 @@ import { usePersisted } from "../hooks/usePersisted";
 import { useCatalogNames } from "../hooks/useCatalogNames";
 import { catalogDesignationKey, targetDisplayName } from "../services/astronomy/catalogNames";
 import { getMissingPhotos, relinkPhotos } from "../services/maintenanceService";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getTargets, Target } from "../services/targetService";
 import {
     addPhotoEventTag,
@@ -76,7 +75,8 @@ function groupRuns<G extends { tiles: unknown[] }>(groups: G[]) {
     return runs;
 }
 
-export function PhotosPage() {
+// importOnOpen starts the import dialog right away, for the "Import photos" step on the Timeline.
+export function PhotosPage({ importOnOpen = false }: { importOnOpen?: boolean } = {}) {
     const [photos, setPhotos] = useState<Photo[]>([]);
     const [loading, setLoading] = useState(false);
     const [dataLoading, setDataLoading] = useState(true);
@@ -139,12 +139,10 @@ export function PhotosPage() {
     const [duplicates, setDuplicates] = useState<string[]>([]);
 
     async function locateMissing() {
-        const folder = await openDialog({ directory: true, multiple: false });
-
-        if (typeof folder !== "string") return;
-
         try {
-            const count = await relinkPhotos(folder);
+            const count = await relinkPhotos();
+
+            if (count === null) return;
 
             notify(count > 0 ? `Relinked ${count} photo${count === 1 ? "" : "s"}` : "No matching files found there");
 
@@ -417,7 +415,7 @@ export function PhotosPage() {
         setTargets(await getTargets());
     }
 
-    function reportImport(summary: { added: number; duplicates: number } | null) {
+    function reportImport(summary: { added: number; duplicates: number; failed: number } | null) {
         if (!summary) return;
 
         const parts = [];
@@ -428,7 +426,11 @@ export function PhotosPage() {
             parts.push(`skipped ${summary.duplicates} already in the library`);
         }
 
-        notify(parts.length ? parts.join(", ") : "Nothing to import");
+        if (summary.failed > 0) {
+            parts.push(`could not read ${summary.failed}`);
+        }
+
+        notify(parts.length ? parts.join(", ") : "Nothing to import", summary.failed > 0 ? "error" : "success");
     }
 
     async function handleImport() {
@@ -446,6 +448,15 @@ export function PhotosPage() {
             setLoading(false);
         }
     }
+
+    const importStarted = useRef(false);
+
+    useEffect(() => {
+        if (!importOnOpen || importStarted.current) return;
+
+        importStarted.current = true;
+        void handleImport();
+    }, [importOnOpen]);
 
     const [dragging, setDragging] = useState(false);
     const dropRef = useRef<(paths: string[]) => void>(() => {});
@@ -726,6 +737,7 @@ export function PhotosPage() {
                         className="import-button"
                         onClick={handleImport}
                         disabled={loading}
+                        title="JPG, PNG or TIFF images"
                     >
                         {loading
                             ? "Importing..."
@@ -824,9 +836,14 @@ export function PhotosPage() {
                             <h2>No photos yet</h2>
 
                             <p>
-                                Import your first
-                                astrophotography images.
+                                Import your finished astrophotos, or drop them anywhere on this window.
+                                AstroTimeline reads JPG, PNG and TIFF. Export stacked FITS or XISF files
+                                as TIFF first.
                             </p>
+
+                            <button className="import-button" onClick={handleImport} disabled={loading}>
+                                {loading ? "Importing..." : "Import photos"}
+                            </button>
                         </div>
                     )}
 

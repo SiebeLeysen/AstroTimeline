@@ -64,7 +64,12 @@ fn solve_blocking(db: Db, id: String) -> Result<SolveResult, String> {
         (astap, fov, file_path, target_id)
     };
 
-    let out_base = std::env::temp_dir().join(format!("astrotimeline_{}", id));
+    if !std::path::Path::new(astap.trim()).is_file() {
+        return Err("The ASTAP program set in Settings was not found. Choose it again.".to_string());
+    }
+
+    // A fresh name, never built from the photo id, so a crafted id cannot point outside the temp folder.
+    let out_base = std::env::temp_dir().join(format!("astrotimeline_{}", uuid::Uuid::new_v4().simple()));
     let ini_path = out_base.with_extension("ini");
 
     let _ = std::fs::remove_file(&ini_path);

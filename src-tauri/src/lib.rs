@@ -154,14 +154,76 @@ fn remove_photo_event_tag(db: State<'_, Db>, photo_id: String, event_id: String)
     photo_event_repository::remove_tag(&db.lock(), photo_id, event_id).map_err(|e| e.to_string())
 }
 
+// The page reads and writes only these keys. The ASTAP path is set through choose_astap_program,
+// and the AstronomyAPI secret never leaves the backend.
+const READABLE_SETTINGS: [&str; 2] = ["astap_path", "solve_fov"];
+const WRITABLE_SETTINGS: [&str; 1] = ["solve_fov"];
+
 #[tauri::command]
 fn get_setting(db: State<'_, Db>, key: String) -> Result<String, String> {
+    if !READABLE_SETTINGS.contains(&key.as_str()) {
+        return Err(format!("Unknown setting {key}"));
+    }
+
     settings_repository::get_value(&db.lock(), &key).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_setting(db: State<'_, Db>, key: String, value: String) -> Result<(), String> {
+    if !WRITABLE_SETTINGS.contains(&key.as_str()) {
+        return Err(format!("Setting {key} cannot be changed here"));
+    }
+
     settings_repository::set_value(&db.lock(), &key, &value).map_err(|e| e.to_string())
+}
+
+// On macOS a picked ASTAP.app resolves to the program inside it.
+fn astap_program(picked: std::path::PathBuf) -> Option<std::path::PathBuf> {
+    if picked.is_file() {
+        return Some(picked);
+    }
+
+    let inner = picked.join("Contents").join("MacOS");
+
+    std::fs::read_dir(&inner)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .min_by_key(|path| {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+            if name == "astap" { 0 } else { 1 }
+        })
+}
+
+#[tauri::command]
+async fn choose_astap_program(app: tauri::AppHandle, db: State<'_, Db>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("Choose the ASTAP program").blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(picked) = picked else { return Ok(None) };
+    let picked = picked.into_path().map_err(|e| e.to_string())?;
+    let program = astap_program(picked).ok_or("That is not a program. Choose the ASTAP application.")?;
+    let program = program.to_string_lossy().to_string();
+
+    settings_repository::set_value(&db.lock(), "astap_path", &program).map_err(|e| e.to_string())?;
+
+    Ok(Some(program))
+}
+
+#[tauri::command]
+fn clear_astap_program(db: State<'_, Db>) -> Result<(), String> {
+    settings_repository::set_value(&db.lock(), "astap_path", "").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn relaunch_app(app: tauri::AppHandle) {
+    app.restart();
 }
 
 #[tauri::command]
@@ -184,16 +246,56 @@ fn delete_planned_session(db: State<'_, Db>, id: String) -> Result<(), String> {
     planned_session_repository::delete_planned(&db.lock(), id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn backup_database(db: State<'_, Db>, dest: String) -> Result<(), String> {
-    maintenance_service::backup(&db.lock(), dest)
+// File and folder choices for backup, restore and relink happen here rather than in the page,
+// so the page can only touch the files the person picked.
+async fn pick(
+    app: tauri::AppHandle,
+    pick: impl FnOnce(tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>) -> Option<tauri_plugin_dialog::FilePath> + Send + 'static,
+) -> Result<Option<std::path::PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let picked = tauri::async_runtime::spawn_blocking(move || pick(app.dialog().file()))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    picked.map(|p| p.into_path().map_err(|e| e.to_string())).transpose()
 }
 
 #[tauri::command]
-fn restore_database(db: State<'_, Db>, source: String) -> Result<(), String> {
+async fn backup_database(app: tauri::AppHandle, db: State<'_, Db>, file_name: String) -> Result<bool, String> {
+    let Some(dest) = pick(app, move |dialog| {
+        dialog
+            .set_file_name(file_name)
+            .add_filter("AstroTimeline backup", &["db"])
+            .blocking_save_file()
+    })
+    .await?
+    else {
+        return Ok(false);
+    };
+
+    maintenance_service::backup(&db.lock(), &dest)?;
+
+    Ok(true)
+}
+
+#[tauri::command]
+async fn restore_database(app: tauri::AppHandle, db: State<'_, Db>) -> Result<bool, String> {
+    let Some(source) = pick(app, |dialog| {
+        dialog
+            .add_filter("AstroTimeline backup", &["db"])
+            .blocking_pick_file()
+    })
+    .await?
+    else {
+        return Ok(false);
+    };
+
     let keep_current_at = database::database_path()?.with_extension("db.before-restore");
 
-    maintenance_service::restore(&mut db.lock(), source, &keep_current_at)
+    maintenance_service::restore(&mut db.lock(), &source, &keep_current_at)?;
+
+    Ok(true)
 }
 
 #[tauri::command]
@@ -202,8 +304,12 @@ fn get_missing_photos(db: State<'_, Db>) -> Result<Vec<maintenance_service::Miss
 }
 
 #[tauri::command]
-fn relink_photos(db: State<'_, Db>, folder: String) -> Result<usize, String> {
-    maintenance_service::relink(&db.lock(), folder)
+async fn relink_photos(app: tauri::AppHandle, db: State<'_, Db>) -> Result<Option<usize>, String> {
+    let Some(folder) = pick(app, |dialog| dialog.blocking_pick_folder()).await? else {
+        return Ok(None);
+    };
+
+    maintenance_service::relink(&db.lock(), &folder).map(Some)
 }
 
 #[tauri::command]
@@ -320,6 +426,12 @@ fn add_photo(
     db: State<'_, Db>,
     file_path: String,
 ) -> Result<bool, String> {
+    let path = std::path::Path::new(&file_path);
+
+    if !path.is_absolute() || !path.is_file() || !image_service::is_image_path(path) {
+        return Err(format!("{file_path} is not a JPG, PNG or TIFF image"));
+    }
+
     photo_repository::insert_photo(&db.lock(), file_path)
         .map_err(|e| e.to_string())
 }
@@ -462,7 +574,11 @@ pub fn run() {
                 survey_preview::get_cached_survey_preview,
                 survey_preview::delete_cached_survey_preview,
                 survey_preview::download_survey_preview,
-                image_service::write_binary_file            ]
+                image_service::save_png,
+                choose_astap_program,
+                clear_astap_program,
+                relaunch_app,
+            ]
         )
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

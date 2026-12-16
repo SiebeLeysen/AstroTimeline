@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
 import { fovArcmin, Setup } from "../services/planner/plannerService";
-import { checkForUpdates } from "../services/updateService";
 
 interface Props {
   setups: Setup[];
@@ -22,10 +21,6 @@ export function SetupPicker({ setups, value, onChange }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const selected = setups.find((s) => s.id === value);
-
-  useEffect(() => {
-    checkForUpdates();
-  }, []);
 
   useEffect(() => {
     if (!open) return;

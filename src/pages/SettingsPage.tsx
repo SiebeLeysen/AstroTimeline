@@ -1,16 +1,45 @@
 import { useEffect, useState } from "react";
 
 import { notify } from "../components/toast";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import { backupDatabase, restoreDatabase } from "../services/maintenanceService";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { backupDatabase, relaunchApp, restoreDatabase } from "../services/maintenanceService";
 import { FEATURES, setFeature, useFeatures } from "../hooks/useFeatures";
-import { getSetting, setSetting } from "../services/solveService";
+import { chooseAstapProgram, clearAstapProgram, getSetting, setSetting } from "../services/solveService";
 
 import {
   getSettings,
   saveSettings,
 } from "../services/astronomy/eventService";
 import { PageHeader } from "../components/PageHeader";
+
+// Empty is allowed (no location yet); anything else must be a number in range.
+function locationError(latitude: string, longitude: string, elevation: string) {
+  const inRange = (value: string, min: number, max: number) => {
+    const n = Number(value.trim().replace(",", "."));
+
+    return value.trim() !== "" && Number.isFinite(n) && n >= min && n <= max;
+  };
+
+  if ((latitude.trim() === "") !== (longitude.trim() === "")) {
+    return "Enter both latitude and longitude, or leave both empty.";
+  }
+
+  if (latitude.trim() !== "" && !inRange(latitude, -90, 90)) {
+    return "Latitude must be a number from -90 (south) to 90 (north), for example 50.85.";
+  }
+
+  if (longitude.trim() !== "" && !inRange(longitude, -180, 180)) {
+    return "Longitude must be a number from -180 (west) to 180 (east), for example 4.35.";
+  }
+
+  if (elevation.trim() !== "" && !inRange(elevation, -500, 9000)) {
+    return "Elevation must be a number of metres above sea level.";
+  }
+
+  return null;
+}
+
+const decimal = (value: string) => value.trim().replace(",", ".");
 
 export function SettingsPage() {
   const [latitude, setLatitude] = useState("");
@@ -26,48 +55,52 @@ export function SettingsPage() {
 
   async function handleBackup() {
     const stamp = new Date().toISOString().slice(0, 10);
-    const dest = await save({
-      defaultPath: `astrotimeline-backup-${stamp}.db`,
-      filters: [{ name: "AstroTimeline backup", extensions: ["db"] }],
-    });
-
-    if (!dest) return;
 
     try {
-      await backupDatabase(dest);
-      notify("Backup saved");
+      if (await backupDatabase(`astrotimeline-backup-${stamp}.db`)) notify("Backup saved");
     } catch (e) {
       notify(String(e), "error");
     }
   }
 
   async function handleRestore() {
-    const source = await open({
-      multiple: false,
-      filters: [{ name: "AstroTimeline backup", extensions: ["db"] }],
-    });
-
-    if (typeof source !== "string") return;
-
     const confirmed = await ask(
-      "Restoring replaces everything in the library with the backup. The current data is kept next to it as a .before-restore file. Continue?",
+      "Restoring replaces everything in the library with a backup. The current data is kept next to it as a .before-restore file. Your ASTAP program and AstronomyAPI keys on this computer stay as they are. Choose a backup file next?",
       { title: "Restore backup", kind: "warning" }
     );
 
     if (!confirmed) return;
 
     try {
-      await restoreDatabase(source);
-      notify("Backup restored. Restart the app to finish.");
+      if (!(await restoreDatabase())) return;
+
+      const restart = await ask("The backup is restored. AstroTimeline needs to restart to show it.", {
+        title: "Restart AstroTimeline",
+        kind: "info",
+        okLabel: "Restart now",
+        cancelLabel: "Later",
+      });
+
+      if (restart) await relaunchApp();
+      else notify("Backup restored. Restart the app to see it.");
     } catch (e) {
       notify(String(e), "error");
     }
   }
 
-  async function browse(directory: boolean, apply: (path: string) => void) {
-    const picked = await open({ directory, multiple: false });
+  async function chooseAstap() {
+    try {
+      const program = await chooseAstapProgram();
 
-    if (typeof picked === "string") apply(picked);
+      if (program) setAstapPath(program);
+    } catch (e) {
+      notify(String(e), "error");
+    }
+  }
+
+  async function clearAstap() {
+    await clearAstapProgram();
+    setAstapPath("");
   }
 
   useEffect(() => {
@@ -84,13 +117,18 @@ export function SettingsPage() {
   }, []);
 
   async function handleSave() {
+    const error = locationError(latitude, longitude, elevation);
+
+    if (error) {
+      setMessage(error);
+      notify(error, "error");
+      return;
+    }
+
     try {
-      await saveSettings(latitude, longitude, elevation, apiId, apiSecret);
+      await saveSettings(decimal(latitude), decimal(longitude), decimal(elevation) || "0", apiId, apiSecret);
       window.dispatchEvent(new Event("observer-settings-changed"));
-      await Promise.all([
-        setSetting("astap_path", astapPath),
-        setSetting("solve_fov", solveFov),
-      ]);
+      await setSetting("solve_fov", solveFov);
       notify("Settings saved");
 
       setHasSecret(hasSecret || apiSecret.trim() !== "");
@@ -107,6 +145,11 @@ export function SettingsPage() {
 
       <div className="settings-form">
         <h2>Observer location</h2>
+
+        <p className="muted">
+          Decimal degrees, as shown in most map apps. North and east are positive, south and
+          west negative. Used for the Planner, events and weather.
+        </p>
 
         <label>Latitude</label>
         <input
@@ -168,13 +211,19 @@ export function SettingsPage() {
           <input
             className="metadata-input"
             value={astapPath}
-            placeholder="/Applications/ASTAP.app/Contents/MacOS/astap"
-            onChange={(e) => setAstapPath(e.target.value)}
+            readOnly
+            placeholder="Not set. Choose ASTAP.app or the astap program."
           />
 
-          <button className="close-button" onClick={() => browse(false, setAstapPath)}>
-            Browse
+          <button className="close-button" onClick={chooseAstap}>
+            Choose...
           </button>
+
+          {astapPath && (
+            <button className="close-button" onClick={clearAstap}>
+              Clear
+            </button>
+          )}
         </div>
 
         <label>Image field height (degrees)</label>
@@ -222,6 +271,17 @@ export function SettingsPage() {
             Restore backup
           </button>
         </div>
+
+        <h2>Privacy</h2>
+
+        <p className="muted">
+          Your library stays on this computer. Images are never uploaded. To show the sky,
+          AstroTimeline contacts: Open-Meteo for weather and, if you add keys, AstronomyAPI for
+          eclipses (both receive your location); the US Naval Observatory for seasons and
+          eclipses; Wikipedia and Wikimedia Commons for reference pictures; CDS and NASA SkyView
+          for survey previews (sky coordinates only); GitHub for the object catalogue and app
+          updates.
+        </p>
 
         <button className="save-button" onClick={handleSave}>
           Save Settings

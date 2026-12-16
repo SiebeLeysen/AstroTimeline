@@ -14,6 +14,9 @@ import { useFeatures } from "./hooks/useFeatures";
 import { TimelineItem } from "./types/timeline";
 import { openImageWindow } from "./services/imageService";
 import { onMenuCommand } from "./services/appMenu";
+import { checkForUpdates } from "./services/updateService";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { notify } from "./components/toast";
 import {
   deleteCustomEvent,
   setEventFavorite,
@@ -51,6 +54,14 @@ function AppContent() {
   const [searchOpen, setSearchOpen] = useState(false);
   // Changing the key remounts the library so it reads the state set by a search result.
   const [libraryKey, setLibraryKey] = useState(0);
+  const [importOnOpen, setImportOnOpen] = useState(false);
+
+  // Once per launch, a little after start so it never delays the first screen.
+  useEffect(() => {
+    const timer = setTimeout(() => void checkForUpdates(), 5000);
+
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -73,7 +84,7 @@ function AppContent() {
     if (command === "search") {
       setSearchOpen((open) => !open);
     } else {
-      setActivePage(command.slice("page:".length) as Page);
+      openPage(command.slice("page:".length) as Page);
     }
   }), []);
 
@@ -93,7 +104,7 @@ function AppContent() {
       setLibraryKey((k) => k + 1);
     }
 
-    setActivePage(d.page as Page);
+    openPage(d.page as Page);
   }
 
   async function toggleSelectedFavorite() {
@@ -110,10 +121,35 @@ function AppContent() {
   async function deleteSelectedEvent() {
     if (!selectedItem) return;
 
-    await deleteCustomEvent(selectedItem.id);
+    const confirmed = await ask(`Delete "${selectedItem.title}"? This cannot be undone.`, {
+      title: "Delete event",
+      kind: "warning",
+      okLabel: "Delete",
+    });
+
+    if (!confirmed) return;
+
+    try {
+      await deleteCustomEvent(selectedItem.id);
+    } catch (e) {
+      notify(`Could not delete the event: ${e}`, "error");
+      return;
+    }
 
     setSelectedItem(null);
     setTimelineVersion((v) => v + 1);
+  }
+
+  function importFromTimeline() {
+    setPersisted("libraryTab", "photos");
+    setImportOnOpen(true);
+    setLibraryKey((k) => k + 1);
+    setActivePage("library");
+  }
+
+  function openPage(page: Page) {
+    setImportOnOpen(false);
+    setActivePage(page);
   }
 
   return (
@@ -136,13 +172,17 @@ function AppContent() {
           </div>
 
           <nav>
+            <button className="nav-item nav-search" onClick={() => setSearchOpen(true)}>
+              Search
+              <kbd>{IS_MAC ? "\u2318K" : "Ctrl K"}</kbd>
+            </button>
             <button
               className={`nav-item ${activePage === "timeline"
                   ? "active"
                   : ""
                 }`}
               onClick={() =>
-                setActivePage("timeline")
+                openPage("timeline")
               }
             >
               Timeline
@@ -155,7 +195,7 @@ function AppContent() {
                   : ""
                 }`}
               onClick={() =>
-                setActivePage("planner")
+                openPage("planner")
               }
             >
               Planner
@@ -164,7 +204,7 @@ function AppContent() {
 
             <button
               className={`nav-item ${activePage === "library" ? "active" : ""}`}
-              onClick={() => setActivePage("library")}
+              onClick={() => openPage("library")}
             >
               Library
             </button>
@@ -176,7 +216,7 @@ function AppContent() {
                   : ""
                 }`}
               onClick={() =>
-                setActivePage("events")
+                openPage("events")
               }
             >
               Events
@@ -190,7 +230,7 @@ function AppContent() {
                   : ""
                 }`}
               onClick={() =>
-                setActivePage("equipment")
+                openPage("equipment")
               }
             >
               Equipment
@@ -203,7 +243,7 @@ function AppContent() {
                   : ""
                 }`}
               onClick={() =>
-                setActivePage("settings")
+                openPage("settings")
               }
             >
               Settings
@@ -228,11 +268,14 @@ function AppContent() {
                 item.filePath &&
                 openImageWindow(item.filePath, item.title)
               }
+              onImportPhotos={importFromTimeline}
+              onOpenSettings={() => openPage("settings")}
+              onOpenEquipment={features.equipment ? () => openPage("equipment") : undefined}
             />
           )}
 
           {activePage === "library" && (
-            <LibraryPage key={libraryKey} />
+            <LibraryPage key={libraryKey} importOnOpen={importOnOpen} />
           )}
 
           {features.planner && activePage === "planner" && (

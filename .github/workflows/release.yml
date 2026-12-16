@@ -27,13 +27,15 @@ jobs:
           node-version: 22
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
       - name: Install Dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build & Upload
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
 
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

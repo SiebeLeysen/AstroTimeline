@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
 
 export interface CardData {
   title: string;
@@ -104,15 +103,10 @@ export async function renderCard(data: CardData) {
   return canvas.toDataURL("image/png").split(",")[1];
 }
 
+// The backend shows the save dialog and writes the file; resolves to false if cancelled.
 export async function exportCard(data: CardData) {
-  const dest = await save({
-    defaultPath: `${data.title.replace(/[^\w-]+/g, "_")}-card.png`,
-    filters: [{ name: "PNG image", extensions: ["png"] }],
+  return invoke<boolean>("save_png", {
+    data: await renderCard(data),
+    fileName: `${data.title.replace(/[^\w-]+/g, "_")}-card.png`,
   });
-
-  if (!dest) return false;
-
-  await invoke("write_binary_file", { path: dest, data: await renderCard(data) });
-
-  return true;
 }
