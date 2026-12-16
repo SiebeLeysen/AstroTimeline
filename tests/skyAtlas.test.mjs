@@ -11,7 +11,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { atlasPoint, constellationFigures, coverage, ideasFor, CONSTELLATION_COUNT, ATLAS_WIDTH } =
-  await server.ssrLoadModule("/src/components/sky/skyAtlas.ts");
+  await server.ssrLoadModule("/src/components/sky/skyAtlasData.ts");
 const { SkyAtlas } = await server.ssrLoadModule("/src/components/sky/SkyAtlas.tsx");
 
 const obj = (name, constellation, ra, dec, extra = {}) => ({
@@ -74,4 +74,14 @@ test("the atlas shows coverage, the busiest constellation's targets, and below-g
   assert.match(text, /Also in Orion/);
   assert.match(markup, /sky-atlas-figure covered/);
   assert.match(markup, /sky-atlas-figure selected/);
+});
+
+test("the sky map counts integration from imported subs, without adding it to the photo's", async () => {
+  const { subSecondsByTarget } = await server.ssrLoadModule("/src/pages/SkyPage.tsx");
+  const totals = subSecondsByTarget([
+    { target_id: "m42", target_name: "M42", filter: "L", frames: 60, seconds: 3600, nights: 1 },
+    { target_id: "m42", target_name: "M42", filter: "Ha", frames: 30, seconds: 5400, nights: 2 },
+    { target_id: null, target_name: "Unfiled", filter: "L", frames: 5, seconds: 300, nights: 1 },
+  ]);
+  assert.deepEqual([...totals], [["m42", 9000]]);
 });

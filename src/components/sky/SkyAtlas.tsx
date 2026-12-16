@@ -12,7 +12,7 @@ import {
   constellationFigures,
   coverage,
   ideasFor,
-} from "./skyAtlas";
+} from "./skyAtlasData";
 
 interface Props {
   catalog: readonly CatalogObject[];

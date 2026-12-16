@@ -87,6 +87,15 @@ export function exportNights(items: TimelineItem[], context: ExportContext = {})
   });
 }
 
+const MIN_HORIZONTAL_WIDTH = 1000;
+
+// The axis names each night by day; the year appears on the first night and where it changes.
+export function markerLabel(date: Date, previousYear: number | null) {
+  return date.toLocaleDateString(undefined, previousYear === date.getFullYear()
+    ? { month: "short", day: "numeric" }
+    : { year: "numeric", month: "short", day: "numeric" });
+}
+
 export function nightLabel(date: Date) {
   return `Night of ${date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}`;
 }
@@ -222,14 +231,15 @@ export async function renderTimelineExport(
         y: horizontal ? 0 : position,
       });
       // Reject incrementally, before loading an unbounded number of original images.
-      checkSize(horizontal ? Math.max(1920, end) : 1920,
+      checkSize(horizontal ? Math.max(MIN_HORIZONTAL_WIDTH, end) : 1920,
         horizontal ? 180 + topHeight + 140 + bottomHeight + 90 : end + 90);
       onProgress(index + 1, nights.length);
     }
 
     const axisX = 960;
     const axisY = 180 + topHeight + 70;
-    const logicalWidth = horizontal ? Math.max(1920, end) : 1920;
+    // Fit a horizontal poster to its cards instead of trailing an empty line; keep room for the title.
+    const logicalWidth = horizontal ? Math.max(MIN_HORIZONTAL_WIDTH, end) : 1920;
     const logicalHeight = horizontal ? axisY + 70 + bottomHeight + 90 : end + 90;
     const footerY = logicalHeight - 60;
     checkSize(Math.ceil(logicalWidth * scale) / scale, Math.ceil(logicalHeight * scale) / scale);
@@ -253,6 +263,7 @@ export async function renderTimelineExport(
     ctx.lineTo(horizontal ? logicalWidth - margin : axisX, horizontal ? axisY : footerY - 30);
     ctx.stroke();
 
+    let previousYear: number | null = null;
     for (const entry of entries) {
       const { night, img, title, details, notes, x, width, height, imageWidth, imageHeight, side } = entry;
       const y = horizontal ? side === 0 ? axisY - 70 - height : axisY + 70 : entry.y;
@@ -305,7 +316,8 @@ export async function renderTimelineExport(
       ctx.fill();
       if (options.dates) {
         ctx.font = "600 20px Helvetica, Arial, sans-serif";
-        ctx.fillText(String(night.date.getFullYear()), markerX + 18, markerY - 32);
+        ctx.fillText(markerLabel(night.date, previousYear), markerX + 18, markerY - 32);
+        previousYear = night.date.getFullYear();
       }
     }
 
