@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import "./App.css";
+import { SurveyStretchFilter } from "./components/SurveyStretchFilter";
 
 import Starfield from "./components/Starfield";
 import { AppearanceProvider, ThemeControls } from "./components/AppearanceProvider";
@@ -133,6 +134,7 @@ function AppContent() {
   return (
     <>
       <Starfield />
+      <SurveyStretchFilter />
 
       <div className="titlebar-drag" data-tauri-drag-region />
 
