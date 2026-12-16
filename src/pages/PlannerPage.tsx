@@ -7,7 +7,7 @@ import { nightBase, WeeklyOutlook } from "../components/WeeklyOutlook";
 import { getSettings } from "../services/astronomy/eventService";
 import { SetupPicker } from "../components/SetupPicker";
 import { TargetSheet } from "../components/TargetSheet";
-import { PlannerTargetPreview } from "../components/PlannerTargetPreview";
+import { PlannerTargetPreview, type PreviewSource } from "../components/PlannerTargetPreview";
 import { createTarget, getTargets, Target } from "../services/targetService";
 import { getPhotos } from "../services/photoService";
 import {
@@ -273,6 +273,15 @@ export function PlannerPage() {
     return { steps: steps.sort((a, b) => a.from - b.from), start, end };
   }, [ranked, night]);
 
+  const [previewSource, setPreviewSource] = useState<PreviewSource>(
+    () => localStorage.getItem("plannerPreviewSource") === "reference" ? "reference" : "survey"
+  );
+
+  function choosePreviewSource(source: PreviewSource) {
+    localStorage.setItem("plannerPreviewSource", source);
+    setPreviewSource(source);
+  }
+
   const [planOpen, setPlanOpen] = useState(
     () => localStorage.getItem("planOpen") !== "false"
   );
@@ -454,6 +463,22 @@ export function PlannerPage() {
             >
               Not yet photographed only
             </button>
+            <div className="planner-preview-source" role="group" aria-label="Previews of targets you have not photographed">
+              {([["survey", "Sky survey"], ["reference", "Reference photos"]] as const).map(([source, label]) => (
+                <button
+                  key={source}
+                  type="button"
+                  className={`close-button ${previewSource === source ? "chip-active" : ""}`}
+                  aria-pressed={previewSource === source}
+                  title={source === "survey"
+                    ? "DSS2 sky survey with your field of view: what your setup would frame"
+                    : "Astrophotographs from Wikimedia Commons: framing and processing vary"}
+                  onClick={() => choosePreviewSource(source)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {catalogError && <div className="events-error">{catalogError}</div>}
@@ -591,6 +616,7 @@ export function PlannerPage() {
                       fov={fov}
                       photos={previewPhotos.get(t.object.name) ?? NO_PREVIEW_PHOTOS}
                       commonNameIsUnique={uniqueCommonNames.has(t.object.name)}
+                      source={previewSource}
                     />
                   </div>
                 </div>

@@ -56,6 +56,20 @@ test("planner keeps the survey preview mounted offscreen but defers solar lookup
   assert.doesNotMatch(solar, /Jupiter illustration/);
 });
 
+test("planner shows the sky survey by default and a reference photo only when chosen", () => {
+  const unseen = { ...object, name: "NGC7000", common_name: "North America Nebula" };
+  const survey = renderToStaticMarkup(createElement(PlannerTargetPreview, {
+    object: unseen, fov, photos: [], commonNameIsUnique: true,
+  }));
+  assert.match(survey, /title="Survey preview"/);
+  assert.doesNotMatch(survey, /planner-reference-swap/);
+
+  const reference = renderToStaticMarkup(createElement(PlannerTargetPreview, {
+    object: unseen, fov, photos: [], commonNameIsUnique: true, source: "reference",
+  }));
+  assert.match(reference, /planner-reference-swap/);
+});
+
 test("target details retain their full survey preview and field-of-view explanation", () => {
   const markup = renderToStaticMarkup(createElement(TargetSheet, {
     title: "Orion Nebula", object, fov, onClose() {},

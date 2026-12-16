@@ -116,7 +116,8 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
 
   return (
     <div ref={ref}>
-      <div className={`sheet-preview ${!preview && loading ? "loading-shimmer" : ""}`} title={preview ? source : "Survey preview"}>
+      <div className={`sheet-preview ${!preview && loading ? "loading-shimmer" : ""}`}
+        title={preview ? `${source}${fov ? "; dashed frame: your field of view" : ""}` : "Survey preview"}>
         {!preview && loading && (
           <div className="sheet-preview-message" role="status">{compact ? "Loading..." : "Loading preview..."}</div>
         )}
@@ -128,6 +129,7 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
         )}
         {preview && (
           <img
+            className="survey-stretch"
             src={`data:image/jpeg;base64,${preview.image.data}`}
             alt={`${object.common_name || object.name} ${source}`}
             width={compact ? 192 : 500}
@@ -157,7 +159,7 @@ function SurveyPreview({ object, fov, compact = false, fovArcmin, onRetry }: Pro
             }}
           />
         )}
-        {preview && fov && !compact && (
+        {preview && fov && (
           <div className="sheet-frame" style={{ width: `${frameWidth}%`, height: `${frameHeight}%` }} />
         )}
       </div>
