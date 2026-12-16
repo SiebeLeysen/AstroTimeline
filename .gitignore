@@ -65,4 +65,5 @@ build/
 release/
 
 # Tauri bundles
-src-tauri/gen/
+src-tauri/gen/scripts/readme-media/out/
+scripts/readme-media/vid/

@@ -1,8 +1,35 @@
 # AstroTimeline
 
-AstroTimeline is a desktop app for astrophotographers. It puts your photos, observing
-sessions and the sky's events on one timeline, and keeps an overview of your targets,
-nights and gear. Everything stays on your computer.
+**Your astrophotography journal on one timeline.** AstroTimeline is a desktop app for
+astrophotographers. It puts your photos, observing sessions and the sky's events on one
+timeline, and keeps an overview of your targets, nights and gear. Everything stays on your
+computer.
+
+![AstroTimeline timeline in dark mode](docs/screenshots/timeline-dark.jpg)
+
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Short tour: timeline zoom levels, the Planner, sessions and targets" width="800">
+</p>
+
+## What it does
+
+| | |
+| --- | --- |
+| ![Timeline zoomed out to years](docs/screenshots/timeline-years.jpg) | ![Timeline zoomed to single nights](docs/screenshots/timeline-nights.jpg) |
+| **Timeline.** Zoom from years to months to single nights. Each night gets a tile with its best photo; eclipses, meteor showers and planet events sit alongside. | **Nights.** Every imaging night, with targets, integration time and the moon phase. |
+| ![Planner with tonight's sky quality and the week ahead](docs/screenshots/planner-dark.jpg) | ![Sessions calendar and integration totals](docs/screenshots/library-sessions.jpg) |
+| **Planner.** Tonight's sky quality from clouds, moon, humidity, wind and dew risk, the best window, and a seven-night outlook. | **Sessions.** A calendar of imaged and planned nights, total integration, and integration per target and filter. |
+| ![Targets with goals and a sky coverage map](docs/screenshots/library-targets.jpg) | ![Photo library grouped by target](docs/screenshots/library-photos.jpg) |
+| **Targets.** Progress towards an integration goal per target, and a sky map of what you have photographed. | **Library.** Photos grouped by target, with raw, stacked and processed versions kept together. |
+| ![Equipment inventory](docs/screenshots/equipment.jpg) | ![Export dialog with a poster preview](docs/screenshots/export-preview.jpg) |
+| **Equipment.** Telescopes, cameras, mounts and filters, with how often each was used. | **Export.** A PNG poster with one card per night, plus sessions as CSV or the full library as JSON. |
+
+Light mode follows the time of day and the weather at your observing location:
+
+![Timeline in light mode](docs/screenshots/timeline-light.jpg)
+
+_Screenshots use made-up sample data. See [scripts/readme-media](scripts/readme-media/README.md)
+to regenerate them._
 
 ## Install
 
