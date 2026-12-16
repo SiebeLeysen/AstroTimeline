@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { applySavedTheme, followSharedTheme } from "./services/sharedTheme";
 
 const ImageViewer = lazy(() => import("./components/ImageViewer").then((m) => ({ default: m.ImageViewer })));
 
@@ -12,6 +13,9 @@ function decodeHexPath(hex: string) {
 
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
+
+if (viewerParam) followSharedTheme();
+else applySavedTheme();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

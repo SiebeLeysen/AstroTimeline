@@ -34,8 +34,8 @@
     ["g5","telescope","Seestar S50",250,50],["g6","accessory","ZWO ASIAIR Plus",null,null],
   ].map(([id,kind,name,fl,ap]) => ({ id, kind, name, notes: "", focal_length_mm: fl, aperture_mm: ap,
     sensor_width_mm: kind==="camera"?23.5:null, sensor_height_mm: kind==="camera"?15.7:null, pixel_size_um: kind==="camera"?3.76:null,
-    header_names: [], retired: false, photo_count: 80 + Math.floor(rnd()*150), session_count: 40 + Math.floor(rnd()*60), sub_count: 4000 }));
-  const ev = (id, kind, title, date, description) => ({ id, kind, title, date, description, source: "computed", has_time: true, visible: true, visibility_note: "" });
+    header_names: [], retired: false, photo_count: 80 + Math.floor(rnd()*150), session_count: id === "g5" ? 12 : 40 + Math.floor(rnd()*60), sub_count: 4000 }));
+  const ev = (id, kind, title, date, description) => ({ id, kind, title, date, description, source: "Computed locally (astronomy-engine)", has_time: true, visible: true, visibility_note: "" });
   const events = [
     ev("e1","meteor_shower","Geminids peak","2026-12-14T07:00:00Z","Up to 120 meteors per hour."),
     ev("e2","eclipse","Total lunar eclipse","2025-09-07T18:11:00Z","Visible from Europe at moonrise."),
@@ -71,7 +71,7 @@
     get_settings: () => ({ latitude: "50.85", longitude: "4.35", elevation: "60" }), get_setting: () => "",
     fetch_celestial_events: () => events, get_custom_events: () => [], get_favorite_event_ids: () => ["e1"], get_photo_event_tags: () => [],
     get_catalog: () => catalog, fetch_weather: () => weather, fetch_session_weather: () => null,
-    get_setups: () => [{ id: "su1", name: "RedCat + 2600MC", focal_length_mm: 250, aperture_mm: 51, camera_name: "ASI2600MC Pro", sensor_width_mm: 23.5, sensor_height_mm: 15.7 }],
+    get_setups: () => [{ id: "seestar-s50", name: "Seestar S50", focal_length_mm: 250, aperture_mm: 50, camera_name: "IMX462", sensor_width_mm: 5.6, sensor_height_mm: 3.2 }, { id: "su1", name: "RedCat + 2600MC", focal_length_mm: 250, aperture_mm: 51, camera_name: "ASI2600MC Pro", sensor_width_mm: 23.5, sensor_height_mm: 15.7 }],
     get_planned_sessions: () => [{ id: "pl1", night: new Date().toISOString().slice(0,10), target_name: "NGC 7380", notes: "" }],
     get_integration_totals: () => T.map((t,i) => ({ target_id: "t"+i, target_name: t[0], filter: i%2 ? "L-eXtreme" : "None", frames: 300+i*40, seconds: (6+i*3)*3600, nights: 4+i })),
     load_thumbnail: (a) => thumb(a.path), load_image: (a) => thumb(a.path), load_export_image: (a) => thumb(a.path),

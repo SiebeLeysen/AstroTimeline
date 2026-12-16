@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 
 import { getSettings } from "../services/astronomy/eventService";
 import { getSetups } from "../services/planner/plannerService";
+import { PRESET_SETUP_IDS } from "../services/planner/defaultSetup";
 
 const DISMISSED_KEY = "getting-started-dismissed";
 
-// The Seestar presets every new library starts with; they do not count as the person's own gear.
-const PRESET_SETUP_IDS = new Set(["seestar-s50", "seestar-s30", "seestar-s30-pro", "seestar-s50-pro"]);
 
 interface Props {
   photoCount: number;

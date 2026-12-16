@@ -11,9 +11,9 @@
   z-index: -5;
 
   background:
-    radial-gradient(ellipse at 18% 28%, rgba(59, 130, 246, 0.10), transparent 55%),
-    radial-gradient(ellipse at 82% 72%, rgba(139, 92, 246, 0.09), transparent 50%),
-    radial-gradient(ellipse at 60% 8%, rgba(20, 184, 166, 0.05), transparent 45%);
+    radial-gradient(ellipse at 18% 28%, rgba(var(--accent-rgb), 0.10), transparent 55%),
+    radial-gradient(ellipse at 82% 72%, rgba(var(--accent-rgb), 0.09), transparent 50%),
+    radial-gradient(ellipse at 60% 8%, rgba(var(--green-rgb), 0.05), transparent 45%);
 }
 
 /* Only the html element paints the page colour, or the starfield would be hidden. */
@@ -66,11 +66,11 @@ body,
 }
 
 ::-webkit-scrollbar-track {
-  background: #09101f;
+  background: var(--bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #24324b;
+  background: rgba(var(--muted-rgb), 0.45);
 
   border-radius: 999px;
 }

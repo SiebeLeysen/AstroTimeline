@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import "./App.css";
 import { SurveyStretchFilter } from "./components/SurveyStretchFilter";
@@ -18,6 +18,8 @@ import { onMenuCommand } from "./services/appMenu";
 import { checkForUpdates } from "./services/updateService";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { notify } from "./components/toast";
+import { PageSkeleton } from "./components/PageSkeleton";
+import { lazyPage } from "./utils/lazyPage";
 import {
   deleteCustomEvent,
   setEventFavorite,
@@ -25,11 +27,18 @@ import {
 
 
 // The timeline opens first; the other pages load the first time they are visited.
-const LibraryPage = lazy(() => import("./pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
-const PlannerPage = lazy(() => import("./pages/PlannerPage").then((m) => ({ default: m.PlannerPage })));
-const EventsPage = lazy(() => import("./pages/EventsPage").then((m) => ({ default: m.EventsPage })));
-const EquipmentPage = lazy(() => import("./pages/EquipmentPage").then((m) => ({ default: m.EquipmentPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const LibraryPage = lazyPage(() => import("./pages/LibraryPage").then((m) => m.LibraryPage));
+const PlannerPage = lazyPage(() => import("./pages/PlannerPage").then((m) => m.PlannerPage));
+const EventsPage = lazyPage(() => import("./pages/EventsPage").then((m) => m.EventsPage));
+const EquipmentPage = lazyPage(() => import("./pages/EquipmentPage").then((m) => m.EquipmentPage));
+const SettingsPage = lazyPage(() => import("./pages/SettingsPage").then((m) => m.SettingsPage));
+
+// Fetches the other pages once the timeline is up, so opening one never waits on code.
+function preloadPages() {
+  for (const page of [LibraryPage, PlannerPage, EventsPage, EquipmentPage, SettingsPage]) {
+    page.preload().catch((error) => console.warn("Could not preload a page:", error));
+  }
+}
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
@@ -50,9 +59,13 @@ function AppContent() {
 
   // Once per launch, a little after start so it never delays the first screen.
   useEffect(() => {
+    const preload = setTimeout(preloadPages, 1500);
     const timer = setTimeout(() => void checkForUpdates(), 5000);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(preload);
+      clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -236,7 +249,7 @@ function AppContent() {
 
         {/* PAGE CONTENT */}
         <main className="main-content">
-          <Suspense fallback={null}>
+          <Suspense fallback={<PageSkeleton />}>
           {activePage === "timeline" && (
             <TimelinePage
               selectedItem={selectedItem}

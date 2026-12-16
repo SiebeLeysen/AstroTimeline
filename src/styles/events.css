@@ -22,8 +22,8 @@
   gap: 20px;
   padding: 14px 18px;
   border-radius: 16px;
-  background: var(--wash);
-  border: 1px solid rgba(245, 158, 11, 0.25);
+  background: var(--card);
+  border: 1px solid rgba(var(--amber-rgb), 0.25);
 }
 
 .event-row-date {
@@ -50,7 +50,7 @@
 
 .event-row:hover,
 .event-row-expanded {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(var(--fg-rgb), 0.07);
 }
 
 .event-row-details {

@@ -91,6 +91,24 @@
   --sky-warm: 255, 205, 126;
   --sky-base: #fff5e3;
   --sky-base-end: #f2e8d8;
+  --text-soft: #4a4238;
+  --blue-soft: var(--blue);
+  --green-soft: var(--green);
+  --amber-soft: var(--amber);
+  --red-soft: var(--red);
+  --lime: #527a0c;
+  --blue-rgb: 34, 96, 95;
+  --green-rgb: 20, 99, 67;
+  --amber-rgb: 128, 80, 0;
+  --red-rgb: 165, 56, 50;
+  --muted-rgb: 102, 92, 78;
+  --fg-rgb: 44, 41, 34;
+  --surface-rgb: 255, 250, 242;
+  --on-accent: #fff;
+  --scrim: rgba(60, 45, 30, 0.32);
+  --viewer-bg: #ece4d6;
+  --card: var(--panel);
+  --field: #fff;
 }
 
 :root[data-theme="light"][data-sky="day"] {
@@ -336,29 +354,6 @@ html {
 button:focus-visible,
 input:focus-visible,
 .timeline-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-
-/* Keep image previews dark; only the surrounding application chrome changes. */
-[data-theme="light"] :is(.close-button, .cancel-button, .nav-search kbd, .metadata-input, .metadata-textarea, .metadata-select, .event-form label, .photo-library-content h3, .node-description, .details-card-description, .timeline-export-modal, .settings-form label, .photo-editor label, .target-edit label, .target-picker-trigger, .target-picker-search, .target-option, .photo-description) { color: var(--text); }
-[data-theme="light"] :is(.metadata-input, .metadata-textarea, .metadata-select, .close-button, .cancel-button, .photo-gallery-view, .date-picker-menu, .delete-modal, .side-sheet, .palette, .photo-editor, .target-picker-menu, .target-picker-trigger, .target-picker-search) { background: var(--panel-solid); border-color: var(--border); }
-[data-theme="light"] :is(.details-section, .sky-card, .event-form, .event-row, .target-card, .targets-detail, .equipment-card, .setup-row, .week-day, .advanced, .photo-library-card) { background: var(--panel); border-color: var(--border); }
-[data-theme="light"] :is(.photo-date, .path, .empty-library, .timeline-export-picker legend, .timeline-export-choice-body small, .timeline-export-quality-note, .timeline-export-toolbar, .timeline-export-toolbar strong, .timeline-export-choice input:checked + .timeline-export-choice-body strong) { color: var(--muted); }
-[data-theme="light"] :is(.timeline-photo-kind, .photo-target-stats strong, .photo-catalogue-name, .photo-integration) { color: var(--green); }
-[data-theme="light"] :is(.timeline-export-trigger, .photo-gallery-view .close-button[aria-pressed="true"], .survey-preview-retry, .timeline-export-scale, .timeline-export-layout-icon, .chip-accent) { color: var(--blue); }
-[data-theme="light"] .score-good { color: #527a0c; }
-[data-theme="light"] .moon-marker { color: var(--muted); }
-[data-theme="light"] .toast { background: var(--panel-solid); color: var(--text); }
-[data-theme="light"] .gap-new { color: var(--green); }
-[data-theme="light"] .gap-under { color: var(--amber); }
-[data-theme="light"] .close-button.chip-active { color: var(--green); background: rgba(34, 197, 94, 0.18); border-color: rgba(21, 115, 71, 0.5); }
-[data-theme="light"] .filter-count { opacity: 1; }
-[data-theme="light"] :is(.library-tab.active, .photo-stages) { color: var(--blue); }
-[data-theme="light"] .editor-header { background: var(--panel-solid); border-color: var(--border); }
-[data-theme="light"] .import-button.secondary { color: var(--text); background: var(--wash); }
-[data-theme="light"] .filter-chip:hover { background: var(--wash); }
-[data-theme="light"] .rate-star { color: var(--muted); }
-[data-theme="light"] .rate-star-on { color: var(--amber); }
-[data-theme="light"] ::-webkit-scrollbar-track { background: #f0e9dd; }
-[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c3b39f; }
 
 /* Sky colors are decorative; foreground text and score colors retain their contrast. */
 [data-theme="light"] .starfield {
@@ -609,5 +604,4 @@ input:focus-visible,
   }
 }
 
-[data-theme="light"] .event-chip { background: rgba(217, 119, 6, 0.12); color: #7c3f00; }
-[data-theme="light"] .overview-strip { background: rgba(255, 255, 255, 0.55); }
+

@@ -12,7 +12,7 @@
   gap: 28px;
   padding: 20px 24px;
   border-radius: 20px;
-  background: var(--wash);
+  background: var(--card);
   border: 1px solid var(--border);
 }
 
@@ -52,7 +52,7 @@
 }
 
 .score-good {
-  color: #84cc16;
+  color: var(--lime);
 }
 
 .score-fair {
@@ -84,7 +84,7 @@
 .factor-bar {
   height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--fg-rgb), 0.08);
   overflow: hidden;
 }
 
