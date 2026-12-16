@@ -1,6 +1,6 @@
-// Reference photo thumbnails from Wikimedia, fetched here rather than by the web view: in the
-// macOS web view these images took most of a minute to arrive while the same files download in
-// a fraction of a second over a plain HTTPS client.
+// Reference photo lookups and thumbnails from Wikimedia, fetched here rather than by the web
+// view: in the macOS web view these requests took from 12 s to most of a minute, while the
+// same ones finish in a fraction of a second over a plain HTTPS client.
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -62,6 +62,33 @@ pub async fn load_reference_image(url: String) -> Result<String, String> {
         return Err("The reference image is too large".into());
     }
     data_url(&bytes)
+}
+
+#[derive(serde::Serialize)]
+pub struct CommonsReply {
+    status: u16,
+    retry_after: Option<String>,
+    body: String,
+}
+
+// The Wikimedia Commons API, for the reference photo lookup. The host is fixed; the page only
+// supplies the query string.
+#[tauri::command]
+pub async fn commons_query(query: String) -> Result<CommonsReply, String> {
+    let mut url = reqwest::Url::parse("https://commons.wikimedia.org/w/api.php").map_err(|e| e.to_string())?;
+    url.set_query(Some(&query));
+    let response = client()?.get(url).send().await.map_err(|error| error.to_string())?;
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_BYTES {
+        return Err("The Wikimedia Commons answer is too large".into());
+    }
+    Ok(CommonsReply { status, retry_after, body: String::from_utf8_lossy(&bytes).into_owned() })
 }
 
 #[cfg(test)]
