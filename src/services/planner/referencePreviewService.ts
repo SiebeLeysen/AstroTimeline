@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { catalogDesignationKey } from "../astronomy/catalogNames";
 
 export interface ReferencePhoto {
@@ -227,6 +228,42 @@ function listCategory(category: string, target: ReferenceTarget, signal: AbortSi
   }, target, signal, !ownCategory, ownCategory);
 }
 
+interface CommonsResponse {
+  ok: boolean;
+  status: number;
+  headers: { get(name: string): string | null };
+  json(): Promise<unknown>;
+}
+
+// In the app the request goes through Rust: the macOS web view held these requests for many
+// seconds while a plain HTTPS client answers in a fraction of one. Elsewhere (tests, a plain
+// browser) it falls back to fetch.
+async function commonsRequest(url: URL, signal: AbortSignal): Promise<CommonsResponse> {
+  const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  if (!inApp) {
+    return fetch(url, {
+      signal,
+      referrerPolicy: "no-referrer",
+      headers: { "Api-User-Agent": "AstroTimeline/1.0.1 (https://github.com/SiebeLeysen/AstroTimeline)" },
+    });
+  }
+  const aborted = new Promise<never>((_, reject) => {
+    const onAbort = () => reject(new DOMException("Reference photo no longer needed", "AbortError"));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const reply = await Promise.race([
+    invoke<{ status: number; retry_after: string | null; body: string }>("commons_query", { query: url.search.slice(1) }),
+    aborted,
+  ]);
+  return {
+    ok: reply.status >= 200 && reply.status < 300,
+    status: reply.status,
+    headers: { get: (name) => (name.toLowerCase() === "retry-after" ? reply.retry_after : null) },
+    json: async () => JSON.parse(reply.body),
+  };
+}
+
 async function queryCommons(
   generator: Record<string, string>,
   target: ReferenceTarget,
@@ -245,11 +282,7 @@ async function queryCommons(
     format: "json",
   }).toString();
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(url, {
-      signal,
-      referrerPolicy: "no-referrer",
-      headers: { "Api-User-Agent": "AstroTimeline/1.0.1 (https://github.com/SiebeLeysen/AstroTimeline)" },
-    });
+    const response = await commonsRequest(url, signal);
     if (response.ok) {
       const data: unknown = await response.json();
       return referencePhotosFromResponse(data, target, requireColourEvidence, fromCategory);
