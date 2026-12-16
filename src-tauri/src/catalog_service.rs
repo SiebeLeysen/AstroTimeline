@@ -20,6 +20,11 @@ pub struct CatalogObject {
 
 const URL: &str =
     "https://raw.githubusercontent.com/mattiaverga/OpenNGC/master/database_files/NGC.csv";
+// Objects outside NGC/IC, such as M45 (the Pleiades), the Hyades and the Horsehead (B33).
+const ADDENDUM_URL: &str =
+    "https://raw.githubusercontent.com/mattiaverga/OpenNGC/master/database_files/addendum.csv";
+// Raised when the catalogue's contents change, so a cached copy is downloaded again.
+const CATALOG_VERSION: &str = "2";
 
 fn parse_sexagesimal(value: &str) -> Option<f64> {
     let value = value.trim();
@@ -47,6 +52,8 @@ fn kind_label(code: &str) -> Option<&'static str> {
         "Cl+N" => "Cluster and nebula",
         "RfN" => "Reflection nebula",
         "SNR" => "Supernova remnant",
+        "DrkN" => "Dark nebula",
+        "*Ass" => "Star cluster",
         _ => return None,
     })
 }
@@ -216,18 +223,53 @@ fn store_in(conn: &mut Connection, objects: &[CatalogObject]) -> Result<()> {
 }
 
 fn store(db: &Db, objects: &[CatalogObject]) -> Result<()> {
-    store_in(&mut db.lock(), objects)
+    let mut conn = db.lock();
+    store_in(&mut conn, objects)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('catalog_version', ?1)",
+        [CATALOG_VERSION],
+    )?;
+    Ok(())
 }
 
-// Downloaded once from OpenNGC, then served from the local database.
-pub async fn get_catalog(db: Db) -> Result<Vec<CatalogObject>, String> {
-    let cached = load_cached(&db.lock()).map_err(|e| e.to_string())?;
+fn cached_version(conn: &Connection) -> Option<String> {
+    conn.query_row("SELECT value FROM settings WHERE key = 'catalog_version'", [], |row| row.get(0))
+        .ok()
+}
 
-    if !cached.is_empty() {
+// Downloaded once from OpenNGC, then served from the local database. An older cached
+// catalogue is replaced when possible, and still served when the download fails.
+pub async fn get_catalog(db: Db) -> Result<Vec<CatalogObject>, String> {
+    let (cached, current) = {
+        let conn = db.lock();
+        let cached = load_cached(&conn).map_err(|e| e.to_string())?;
+        (cached, cached_version(&conn).as_deref() == Some(CATALOG_VERSION))
+    };
+
+    if !cached.is_empty() && current {
         return Ok(cached);
     }
 
-    refresh_catalog(db).await
+    match refresh_catalog(db).await {
+        Err(error) if !cached.is_empty() => {
+            eprintln!("Could not update the catalogue, keeping the cached copy: {error}");
+            Ok(cached)
+        }
+        result => result,
+    }
+}
+
+async fn download(client: &reqwest::Client, url: &str) -> Result<String, String> {
+    client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
+        .text()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // The lock is only taken to store, so the download never blocks other commands.
@@ -238,18 +280,17 @@ pub async fn refresh_catalog(db: Db) -> Result<Vec<CatalogObject>, String> {
         .build()
         .map_err(|e| e.to_string())?;
 
-    let text = client
-        .get(URL)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?;
+    let text = download(&client, URL).await?;
+    let mut objects = parse_catalog(&text);
 
-    let objects = parse_catalog(&text);
+    // The addendum only adds objects; without it the main catalogue is still usable.
+    match download(&client, ADDENDUM_URL).await {
+        Ok(addendum) => {
+            let known: std::collections::HashSet<String> = objects.iter().map(|o| o.name.clone()).collect();
+            objects.extend(parse_catalog(&addendum).into_iter().filter(|o| !known.contains(&o.name)));
+        }
+        Err(error) => eprintln!("Could not download the catalogue addendum: {error}"),
+    }
 
     if objects.is_empty() {
         return Err("The catalogue download contained no usable objects".to_string());
@@ -285,6 +326,18 @@ mod tests {
         fields[28] = common_name;
 
         fields.join(";")
+    }
+
+    #[test]
+    fn reads_addendum_objects_such_as_the_pleiades() {
+        let row = "Mel022;OCl;03:47:28.6;+24:06:19;Tau;150.00;150.00;90;;1.20;;;;;;7.3640;19.997;-45.548;6;0.000020;;;;045;;;;MWSC 0305;Pleiades;;;Type:2";
+        let objects = parse_catalog(&format!("header\n{row}"));
+
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].name, "M45");
+        assert_eq!(objects[0].common_name, "Pleiades");
+        assert_eq!(objects[0].kind, "Open cluster");
+        assert_eq!(objects[0].designations, ["Mel022", "M045"]);
     }
 
     #[test]
