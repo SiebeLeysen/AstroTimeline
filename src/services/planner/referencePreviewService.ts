@@ -31,10 +31,11 @@ const cache = new Map<string, ReferencePhoto[]>();
 const pending = new Map<string, PendingReference>();
 const queue: PendingReference[] = [];
 const MAX_CACHE = 100;
-// Wikimedia allows a few parallel API requests; more cards then fill in at once rather than in turn.
-const MAX_ACTIVE = 4;
+// Wikimedia refuses bursts of parallel API requests ("too busy"), so cards fill in two at a time.
+const MAX_ACTIVE = 2;
 // Up to three requests per name: search, category listing, broader search.
 const TIMEOUT_MS = 12000;
+const RETRY_DELAY_MS = 2000;
 let active = 0;
 
 function categoryName(name: string) {
@@ -324,6 +325,29 @@ async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
   }
 }
 
+// A refused or failed lookup is tried once more after a pause before the card says it is
+// unavailable; Commons often refuses only for a moment. A long rate limit is not retried.
+async function findPhotosWithRetry(entry: PendingReference): Promise<ReferencePhoto[]> {
+  try {
+    return await findPhotos(entry);
+  } catch (error) {
+    if (entry.controller.signal.aborted || /rate limited/i.test(String(error))) throw error;
+    console.warn("Retrying the reference photo lookup:", entry.target.name, error);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        entry.controller.signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, RETRY_DELAY_MS);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new DOMException("Reference photo no longer needed", "AbortError"));
+      };
+      entry.controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    return findPhotos(entry);
+  }
+}
+
 function drainQueue() {
   while (active < MAX_ACTIVE && queue.length) {
     const entry = queue.shift();
@@ -334,7 +358,7 @@ function drainQueue() {
       entry.finished = true;
       if (pending.get(entry.key) === entry) pending.delete(entry.key);
     };
-    void findPhotos(entry).then(
+    void findPhotosWithRetry(entry).then(
       (photos) => {
         cache.delete(entry.key);
         cache.set(entry.key, photos);
