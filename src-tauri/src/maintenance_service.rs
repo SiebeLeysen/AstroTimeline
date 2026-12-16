@@ -14,6 +14,7 @@ pub struct MissingPhoto {
 // Settings that belong to this computer and this person: a program to run and an account's
 // credentials. Backups leave them out, and a restore keeps the ones already here, so a backup
 // from someone else can neither read them nor point the app at a program of theirs.
+// The AstronomyAPI keys are no longer used, but older backups may still hold them.
 pub const MACHINE_SETTINGS: [&str; 3] = ["astap_path", "astronomy_api_id", "astronomy_api_secret"];
 
 fn delete_machine_settings(conn: &Connection) -> Result<(), String> {

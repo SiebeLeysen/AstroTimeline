@@ -6,7 +6,7 @@ import Starfield from "./components/Starfield";
 import { AppearanceProvider, ThemeControls } from "./components/AppearanceProvider";
 import { Toaster } from "./components/toast";
 import { Destination, SearchPalette } from "./components/SearchPalette";
-import { setPersisted } from "./hooks/usePersisted";
+import { LibraryIntent, LibraryRequest, makeIntent, Page } from "./navigation";
 
 import { TimelinePage } from "./pages/TimelinePage";
 import { useFeatures } from "./hooks/useFeatures";
@@ -32,14 +32,6 @@ const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ de
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
-type Page =
-  | "timeline"
-  | "planner"
-  | "library"
-  | "events"
-  | "equipment"
-  | "settings";
-
 function AppContent() {
   const features = useFeatures();
   const [activePage, setActivePage] =
@@ -52,9 +44,8 @@ function AppContent() {
     useState(0);
 
   const [searchOpen, setSearchOpen] = useState(false);
-  // Changing the key remounts the library so it reads the state set by a search result.
-  const [libraryKey, setLibraryKey] = useState(0);
-  const [importOnOpen, setImportOnOpen] = useState(false);
+  // What the library should show next time it renders: a tab, a target, a search or an import.
+  const [libraryIntent, setLibraryIntent] = useState<LibraryIntent | null>(null);
 
   // Once per launch, a little after start so it never delays the first screen.
   useEffect(() => {
@@ -88,23 +79,14 @@ function AppContent() {
     }
   }), []);
 
+  function openLibrary(request: LibraryRequest) {
+    setLibraryIntent(makeIntent(request));
+    setActivePage("library");
+  }
+
   function navigate(d: Destination) {
-    if (d.page === "library") {
-      if (d.tab) setPersisted("libraryTab", d.tab);
-
-      if ("targetId" in d) setPersisted("targetsSelected", d.targetId);
-
-      if ("query" in d) {
-        setPersisted("photoQuery", d.query);
-        setPersisted("photoTarget", "");
-        setPersisted("photoEquipment", "");
-        setPersisted("photoYear", "");
-      }
-
-      setLibraryKey((k) => k + 1);
-    }
-
-    openPage(d.page as Page);
+    if (d.page === "library" && d.library) openLibrary(d.library);
+    else openPage(d.page);
   }
 
   async function toggleSelectedFavorite() {
@@ -141,14 +123,10 @@ function AppContent() {
   }
 
   function importFromTimeline() {
-    setPersisted("libraryTab", "photos");
-    setImportOnOpen(true);
-    setLibraryKey((k) => k + 1);
-    setActivePage("library");
+    openLibrary({ tab: "photos", importPhotos: true });
   }
 
   function openPage(page: Page) {
-    setImportOnOpen(false);
     setActivePage(page);
   }
 
@@ -275,7 +253,7 @@ function AppContent() {
           )}
 
           {activePage === "library" && (
-            <LibraryPage key={libraryKey} importOnOpen={importOnOpen} />
+            <LibraryPage intent={libraryIntent} />
           )}
 
           {features.planner && activePage === "planner" && (

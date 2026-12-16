@@ -76,6 +76,8 @@ type Migration = fn(&Transaction) -> Result<()>;
 const MIGRATIONS: &[Migration] = &[
     baseline_v1,
     foreign_keys_and_indexes_v2,
+    gear_sessions_and_subs_v3,
+    drop_astronomy_api_keys_v4,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -406,6 +408,162 @@ fn foreign_keys_and_indexes_v2(conn: &Transaction) -> Result<()> {
     )
 }
 
+// v3: one gear inventory, sessions as stored records, and subframes read from FITS/XISF headers.
+// Session notes and ratings move into sessions; each equipment setup gets its telescope and camera as gear.
+fn gear_sessions_and_subs_v3(conn: &Transaction) -> Result<()> {
+    conn.execute_batch(
+        "
+    CREATE TABLE gear (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('telescope', 'camera', 'mount', 'filter', 'accessory')),
+        name TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        focal_length_mm REAL,
+        aperture_mm REAL,
+        sensor_width_mm REAL,
+        sensor_height_mm REAL,
+        pixel_size_um REAL,
+        -- Other spellings of this item in file headers, as a JSON list.
+        header_names TEXT NOT NULL DEFAULT '[]',
+        retired INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE (kind, name COLLATE NOCASE)
+    );
+
+    ALTER TABLE equipment_setups ADD COLUMN telescope_id TEXT REFERENCES gear(id) ON DELETE SET NULL;
+    ALTER TABLE equipment_setups ADD COLUMN camera_id TEXT REFERENCES gear(id) ON DELETE SET NULL;
+
+    CREATE TABLE sessions (
+        id TEXT PRIMARY KEY,
+        night TEXT NOT NULL UNIQUE,
+        location_name TEXT NOT NULL DEFAULT '',
+        latitude REAL,
+        longitude REAL,
+        notes TEXT NOT NULL DEFAULT '',
+        seeing INTEGER NOT NULL DEFAULT 0 CHECK (seeing BETWEEN 0 AND 5),
+        rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+        final_photo_id TEXT REFERENCES photos(id) ON DELETE SET NULL,
+        weather TEXT,
+        created_at TEXT NOT NULL
+    );
+
+    INSERT INTO sessions (id, night, notes, rating, created_at)
+    SELECT lower(hex(randomblob(16))), night, notes, MIN(MAX(rating, 0), 5), datetime('now')
+    FROM session_notes;
+
+    DROP TABLE session_notes;
+
+    CREATE TABLE session_gear (
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        gear_id TEXT NOT NULL REFERENCES gear(id) ON DELETE CASCADE,
+        PRIMARY KEY (session_id, gear_id)
+    );
+
+    CREATE TABLE photo_gear (
+        photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        gear_id TEXT NOT NULL REFERENCES gear(id) ON DELETE CASCADE,
+        PRIMARY KEY (photo_id, gear_id)
+    );
+
+    CREATE TABLE subs (
+        id TEXT PRIMARY KEY,
+        file_path TEXT NOT NULL UNIQUE,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        format TEXT NOT NULL,
+        frame_type TEXT NOT NULL DEFAULT 'light',
+        captured_at TEXT,
+        exposure_seconds REAL,
+        filter_name TEXT,
+        filter_id TEXT REFERENCES gear(id) ON DELETE SET NULL,
+        telescope_id TEXT REFERENCES gear(id) ON DELETE SET NULL,
+        camera_id TEXT REFERENCES gear(id) ON DELETE SET NULL,
+        gain REAL,
+        offset REAL,
+        sensor_temp_c REAL,
+        binning INTEGER,
+        object_name TEXT,
+        target_id TEXT REFERENCES targets(id) ON DELETE SET NULL,
+        ra_deg REAL,
+        dec_deg REAL,
+        width INTEGER,
+        height INTEGER,
+        imported_at TEXT NOT NULL
+    );
+
+    CREATE INDEX idx_subs_session_id ON subs(session_id);
+    CREATE INDEX idx_subs_target_id ON subs(target_id);
+    CREATE INDEX idx_subs_filter_id ON subs(filter_id);
+    CREATE INDEX idx_session_gear_gear_id ON session_gear(gear_id);
+    CREATE INDEX idx_photo_gear_gear_id ON photo_gear(gear_id);
+    ",
+    )?;
+
+    // Each setup's telescope and camera become gear, shared between setups with the same names.
+    let setups: Vec<(String, String, f64, f64, String, f64, f64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, name, focal_length_mm, aperture_mm, camera_name, sensor_width_mm, sensor_height_mm FROM equipment_setups",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
+        rows.collect::<Result<_>>()?
+    };
+
+    for (id, name, focal, aperture, camera, width, height) in setups {
+        let telescope_id = upsert_gear(conn, "telescope", &name, |g| {
+            g.execute(
+                "UPDATE gear SET focal_length_mm = COALESCE(focal_length_mm, ?2), aperture_mm = COALESCE(aperture_mm, NULLIF(?3, 0)) WHERE id = ?1",
+                params![g_id(g, "telescope", &name)?, focal, aperture],
+            )
+            .map(|_| ())
+        })?;
+
+        let camera_id = if camera.trim().is_empty() {
+            None
+        } else {
+            Some(upsert_gear(conn, "camera", &camera, |g| {
+                g.execute(
+                    "UPDATE gear SET sensor_width_mm = COALESCE(sensor_width_mm, ?2), sensor_height_mm = COALESCE(sensor_height_mm, ?3) WHERE id = ?1",
+                    params![g_id(g, "camera", &camera)?, width, height],
+                )
+                .map(|_| ())
+            })?)
+        };
+
+        conn.execute(
+            "UPDATE equipment_setups SET telescope_id = ?2, camera_id = ?3 WHERE id = ?1",
+            params![id, telescope_id, camera_id],
+        )?;
+    }
+
+    Ok(())
+}
+
+fn g_id(conn: &Connection, kind: &str, name: &str) -> Result<String> {
+    conn.query_row(
+        "SELECT id FROM gear WHERE kind = ?1 AND name = ?2 COLLATE NOCASE",
+        params![kind, name.trim()],
+        |r| r.get(0),
+    )
+}
+
+// Finds gear by kind and name, creating it if needed, then lets the caller fill in empty fields.
+fn upsert_gear(conn: &Connection, kind: &str, name: &str, fill: impl Fn(&Connection) -> Result<()>) -> Result<String> {
+    conn.execute(
+        "INSERT OR IGNORE INTO gear (id, kind, name, created_at) VALUES (lower(hex(randomblob(16))), ?1, ?2, datetime('now'))",
+        params![kind, name.trim()],
+    )?;
+    fill(conn)?;
+    g_id(conn, kind, name)
+}
+
+// Eclipses are now computed locally, so the AstronomyAPI credentials have no use left.
+fn drop_astronomy_api_keys_v4(conn: &Transaction) -> Result<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE key IN ('astronomy_api_id', 'astronomy_api_secret')",
+        [],
+    )?;
+    Ok(())
+}
+
 // Sensor sizes are the 1/2.8" and 1/1.2" sensors at 2.9 um pixels, using the telephoto camera.
 const DEFAULT_SETUPS: [(&str, &str, f64, f64, &str, f64, f64); 4] = [
     ("seestar-s50", "Seestar S50", 250.0, 50.0, "Sony IMX462 (built in)", 5.568, 3.132),
@@ -485,9 +643,12 @@ mod tests {
         );
         assert_eq!(
             count(&conn, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'"),
-            7
+            12
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups"), 4);
+        // Every default setup has its telescope and camera in the gear inventory.
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups WHERE telescope_id IS NULL OR camera_id IS NULL"), 0);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM gear WHERE kind = 'telescope' AND focal_length_mm > 0"), 4);
     }
 
     #[test]
@@ -573,6 +734,45 @@ mod tests {
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM settings WHERE key = 'latitude' AND value = '51.2'"), 1);
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM catalog_objects WHERE designations = '[]'"), 1);
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups"), 0);
+    }
+
+    // A library at v2 with session notes and setups that share a camera.
+    #[test]
+    fn v2_library_moves_notes_into_sessions_and_setups_into_gear() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            baseline_v1(&tx).unwrap();
+            foreign_keys_and_indexes_v2(&tx).unwrap();
+            tx.pragma_update(None, "user_version", 2).unwrap();
+            tx.commit().unwrap();
+        }
+        conn.execute_batch(
+            "
+            DELETE FROM equipment_setups;
+            INSERT INTO equipment_setups VALUES ('s1', 'RedCat 51', 250, 51, 'ASI2600MM', 23.5, 15.7);
+            INSERT INTO equipment_setups VALUES ('s2', 'Esprit 100', 550, 100, 'asi2600mm', 23.5, 15.7);
+            INSERT INTO equipment_setups VALUES ('s3', 'Lens', 135, 0, '', 23.5, 15.7);
+            INSERT INTO session_notes VALUES ('2024-03-01', 'Good seeing', 4);
+            INSERT INTO session_notes VALUES ('2024-03-02', '', 7);
+            ",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        assert_eq!(user_version(&conn).unwrap(), LATEST_VERSION);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'session_notes'"), 0);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM sessions WHERE night = '2024-03-01' AND notes = 'Good seeing' AND rating = 4"), 1);
+        // An out-of-range rating is clamped rather than lost.
+        assert_eq!(count(&conn, "SELECT rating FROM sessions WHERE night = '2024-03-02'"), 5);
+
+        // Two setups with the same camera share one camera; a setup with no camera gets none.
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM gear WHERE kind = 'camera'"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(DISTINCT camera_id) FROM equipment_setups WHERE id IN ('s1', 's2')"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups WHERE id = 's3' AND camera_id IS NULL"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM gear WHERE kind = 'telescope' AND name = 'Lens' AND aperture_mm IS NULL"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     }
 
     #[test]

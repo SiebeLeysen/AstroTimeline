@@ -3,331 +3,329 @@ import { useEffect, useMemo, useState } from "react";
 import { notify } from "../components/toast";
 import { DatePicker } from "../components/DatePicker";
 import { CalendarHeatmap } from "../components/CalendarHeatmap";
+import { Lightbox } from "../components/Lightbox";
+import { PageHeader } from "../components/PageHeader";
+import { SessionDetail } from "../components/sessions/SessionDetail";
+import { PlannedSessions, usePlannedSessions } from "../components/sessions/PlannedSessions";
+import { IntegrationTotals } from "../components/sessions/IntegrationTotals";
 import { usePersisted } from "../hooks/usePersisted";
+import { usePhotoThumbnails } from "../hooks/useLibraryPhotos";
+import { LibraryIntent, useIntent } from "../navigation";
 import { getPhotos } from "../services/photoService";
 import { getTargets, Target } from "../services/targetService";
+import { Gear, listGear } from "../services/gearService";
+import { getSettings } from "../services/astronomy/eventService";
 import {
-  createPlannedSession,
-  deletePlannedSession,
-  getPlannedSessions,
-  getSessionNotes,
+  frameImportMessage,
+  getIntegrationTotals,
   groupSessions,
+  importFrames,
   integrationSeconds,
-  isPlanDone,
-  PlannedSession,
-  saveSessionNote,
-  SessionNote,
+  IntegrationRow,
+  listSessions,
+  openSession,
+  Session,
+  StoredSession,
   streaks,
   tonightKey,
+  updateSession,
 } from "../services/sessionService";
+import { moonStatus } from "../components/timeline/moon";
 import { formatDuration } from "../utils/format";
 import { Photo } from "../types/photo";
-import { PageHeader } from "../components/PageHeader";
 
-export function SessionsPage() {
+// A night from photos, from imported subs, or both. Subs give the more exact integration.
+export interface NightRow extends Session {
+  stored: StoredSession | null;
+}
+
+export function mergeNights(photoNights: Session[], stored: StoredSession[]): NightRow[] {
+  const rows = new Map<string, NightRow>(photoNights.map((s) => [s.night, { ...s, stored: null }]));
+
+  for (const s of stored) {
+    const existing = rows.get(s.night);
+
+    if (existing) {
+      rows.set(s.night, { ...existing, stored: s, seconds: s.light_seconds > 0 ? s.light_seconds : existing.seconds });
+      continue;
+    }
+
+    const [y, m, d] = s.night.split("-").map(Number);
+    const moon = moonStatus(new Date(y, m - 1, d + 1));
+
+    rows.set(s.night, {
+      night: s.night,
+      date: new Date(y, m - 1, d),
+      photos: [],
+      targets: [],
+      equipment: [],
+      seconds: s.light_seconds,
+      moonName: moon.name,
+      moonIllumination: moon.illumination,
+      stored: s,
+    });
+  }
+
+  return [...rows.values()].sort((a, b) => b.night.localeCompare(a.night));
+}
+
+export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null } = {}) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [targets, setTargets] = useState<Target[]>([]);
-  const [notes, setNotes] = useState<Record<string, SessionNote>>({});
+  const [stored, setStored] = useState<StoredSession[]>([]);
+  const [gear, setGear] = useState<Gear[]>([]);
+  const [totals, setTotals] = useState<IntegrationRow[]>([]);
+  const [home, setHome] = useState<{ latitude: number; longitude: number } | null>(null);
   const [openNight, setOpenNight] = usePersisted<string | null>("sessionOpen", null);
-  const [planned, setPlanned] = useState<PlannedSession[]>([]);
-  const [planNight, setPlanNight] = useState(tonightKey());
-  const [planTarget, setPlanTarget] = useState("");
-  const [planNotes, setPlanNotes] = useState("");
+  const [planned, setPlanned] = usePlannedSessions();
+  const [importing, setImporting] = useState(false);
+  const [importNight, setImportNight] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ list: Photo[]; index: number } | null>(null);
 
-  useEffect(() => {
-    getPlannedSessions().then(setPlanned);
-  }, []);
+  useIntent("sessions", intent, (i) => {
+    if (i.night) setOpenNight(i.night);
+  });
 
-  async function addPlan() {
-    try {
-      const created = await createPlannedSession(planNight, planTarget.trim(), planNotes.trim());
+  async function reload() {
+    const [s, t, g] = await Promise.all([listSessions(), getIntegrationTotals(), listGear()]);
 
-      setPlanned((current) =>
-        [...current, created].sort((a, b) => a.night.localeCompare(b.night))
-      );
-      setPlanTarget("");
-      setPlanNotes("");
-    } catch (e) {
-      notify(String(e), "error");
-    }
-  }
-
-  async function removePlan(id: string) {
-    await deletePlannedSession(id);
-
-    setPlanned((current) => current.filter((p) => p.id !== id));
+    setStored(s);
+    setTotals(t);
+    setGear(g);
   }
 
   useEffect(() => {
-    Promise.all([getPhotos(), getTargets(), getSessionNotes()]).then(([p, t, n]) => {
-      setPhotos(p);
-      setTargets(t);
-      setNotes(Object.fromEntries(n.map((x) => [x.night, x])));
-    });
+    Promise.all([getPhotos(), getTargets()])
+      .then(([p, t]) => {
+        setPhotos(p);
+        setTargets(t);
+      })
+      .catch((e) => notify(String(e), "error"));
+    reload().catch((e) => notify(String(e), "error"));
+    getSettings()
+      .then((s) => {
+        const latitude = parseFloat(s.latitude);
+        const longitude = parseFloat(s.longitude);
+
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) setHome({ latitude, longitude });
+      })
+      .catch(() => {});
   }, []);
 
-  const sessions = useMemo(() => groupSessions(photos), [photos]);
+  const photoNights = useMemo(() => groupSessions(photos), [photos]);
+  const nights = useMemo(() => mergeNights(photoNights, stored), [photoNights, stored]);
+  const totalSeconds = nights.reduce((sum, s) => sum + s.seconds, 0);
 
-  const totalSeconds = sessions.reduce((sum, s) => sum + s.seconds, 0);
+  const open = openNight ? nights.find((n) => n.night === openNight) ?? null : null;
+  // Previews for the open night's photos and its final image only.
+  const finalId = open?.stored?.final_photo_id;
+  const shown = useMemo(
+    () => (open ? photos.filter((p) => p.id === finalId || open.photos.some((x) => x.id === p.id)) : []),
+    [open?.night, finalId, photos],
+  );
+  const thumbs = usePhotoThumbnails(shown);
 
   const perYear = useMemo(() => {
     const years = new Map<number, number>();
 
-    for (const s of sessions) {
-      years.set(s.date.getFullYear(), (years.get(s.date.getFullYear()) ?? 0) + s.seconds);
-    }
+    for (const s of nights) years.set(s.date.getFullYear(), (years.get(s.date.getFullYear()) ?? 0) + s.seconds);
 
     return [...years.entries()].sort((a, b) => b[0] - a[0]);
-  }, [sessions]);
+  }, [nights]);
 
-  const goals = useMemo(() => {
+  const photoHours = useMemo(() => {
     const byTarget = new Map<string, Photo[]>();
 
-    for (const p of photos) {
-      if (p.target_id) byTarget.set(p.target_id, [...(byTarget.get(p.target_id) ?? []), p]);
-    }
+    for (const p of photos) if (p.target_id) byTarget.set(p.target_id, [...(byTarget.get(p.target_id) ?? []), p]);
 
-    return targets
-      .filter((t) => t.goal_hours > 0)
-      .map((t) => ({ target: t, hours: integrationSeconds(byTarget.get(t.id) ?? []) / 3600 }))
-      .sort((a, b) => a.hours / a.target.goal_hours - b.hours / b.target.goal_hours);
-  }, [photos, targets]);
+    return new Map([...byTarget.entries()].map(([id, list]) => [id, integrationSeconds(list) / 3600]));
+  }, [photos]);
 
-  async function update(night: string, patch: Partial<SessionNote>) {
-    const next: SessionNote = { ...(notes[night] ?? { notes: "", rating: 0 }), ...patch, night };
-
-    setNotes((current) => ({ ...current, [night]: next }));
+  async function runImport(mode: "files" | "folder", night?: string) {
+    setImporting(true);
+    setImportNight(null);
 
     try {
-      await saveSessionNote(night, next.notes, next.rating);
+      const report = await importFrames(mode, night);
+
+      if (!report) return;
+
+      notify(frameImportMessage(report), report.failed > 0 && report.added === 0 ? "error" : "success");
+
+      if (report.problems.length > 0) console.warn("Frames not imported:", report.problems);
+
+      await reload();
+      if (report.nights.length === 1) setOpenNight(report.nights[0]);
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function rate(row: NightRow, rating: number) {
+    try {
+      const session = row.stored ?? (await openSession(row.night));
+
+      await updateSession(session.id, {
+        location_name: session.location_name,
+        latitude: session.latitude,
+        longitude: session.longitude,
+        notes: session.notes,
+        seeing: session.seeing,
+        rating,
+        final_photo_id: session.final_photo_id,
+        gear_ids: session.gear_ids,
+      });
+      await reload();
     } catch (e) {
       notify(String(e), "error");
     }
   }
 
-  return (
-    <div className="sessions-page">
-      <PageHeader title="Sessions" />
-
-      <section className="session-panel">
-        <h2>Planned sessions</h2>
-
-        {planned.length === 0 && (
-          <p className="muted">
-            Nothing planned yet. Add a session below, or use "Plan tonight" in the Planner.
-          </p>
-        )}
-
-        {planned.map((p) => {
-          const done = isPlanDone(p, photos);
-          const past = p.night < tonightKey();
-
-          return (
-            <div key={p.id} className="plan-row">
-              <span className="plan-row-date">
-                {new Date(`${p.night}T12:00:00`).toLocaleDateString(undefined, {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                })}
-              </span>
-
-              <div className="plan-row-body">
-                <strong>{p.target_name}</strong>
-
-                {p.notes && <span className="muted">{p.notes}</span>}
-              </div>
-
-              {done ? (
-                <span className="gap-badge gap-new">Done</span>
-              ) : past ? (
-                <span className="gap-badge">Missed</span>
-              ) : (
-                <span className="gap-badge gap-under">Upcoming</span>
-              )}
-
-              <button className="close-button" onClick={() => removePlan(p.id)}>
-                Remove
-              </button>
-            </div>
-          );
-        })}
-
-        <div className="plan-form">
-          <DatePicker value={planNight} onChange={setPlanNight} clearable={false} />
-
-          <input
-            className="metadata-input"
-            list="plan-targets"
-            placeholder="Target, e.g. M31"
-            value={planTarget}
-            onChange={(e) => setPlanTarget(e.target.value)}
-          />
-
-          <datalist id="plan-targets">
-            {targets.map((t) => (
-              <option key={t.id} value={t.name} />
-            ))}
-          </datalist>
-
-          <input
-            className="metadata-input plan-form-notes"
-            placeholder="Notes (optional)"
-            value={planNotes}
-            onChange={(e) => setPlanNotes(e.target.value)}
-          />
-
-          <button
-            className="save-button"
-            onClick={addPlan}
-            disabled={!planTarget.trim() || !planNight}
-          >
-            Plan session
+  const header = (
+    <PageHeader
+      title="Sessions"
+      subtitle="Every night out: subs per filter, conditions, gear and the image it led to."
+      actions={
+        <div className="import-menu">
+          <button className="import-button" disabled={importing} onClick={() => runImport("folder")} title="A folder of FITS or XISF subs, any number of nights">
+            {importing ? "Reading headers..." : "Import subs folder"}
+          </button>
+          <button className="import-button secondary" disabled={importing} onClick={() => runImport("files")}>Import files</button>
+          <button className="import-button secondary" disabled={importing} onClick={() => setImportNight(importNight ? null : tonightKey())}>
+            Import a night...
           </button>
         </div>
-      </section>
+      }
+    />
+  );
 
-      {sessions.length === 0 ? (
+  const nightPicker = importNight !== null && (
+    <div className="session-panel import-night">
+      <p>Choose the night, then the folder that holds its subs. Every file in it is filed under that night, even without a date in its header.</p>
+      <div className="plan-form">
+        <DatePicker value={importNight} onChange={setImportNight} clearable={false} />
+        <button className="save-button" disabled={!importNight || importing} onClick={() => runImport("folder", importNight)}>Choose folder</button>
+        <button className="close-button" onClick={() => setImportNight(null)}>Cancel</button>
+      </div>
+    </div>
+  );
+
+  const lightboxView = lightbox && (
+    <Lightbox
+      photos={lightbox.list}
+      targetNames={new Map()}
+      index={lightbox.index}
+      onIndex={(index) => setLightbox({ ...lightbox, index })}
+      onClose={() => setLightbox(null)}
+    />
+  );
+
+  if (openNight) {
+    return (
+      <div className="sessions-page">
+        {lightboxView}
+        {header}
+        {nightPicker}
+        <SessionDetail
+          night={openNight}
+          stored={open?.stored ?? null}
+          photos={open?.photos ?? []}
+          allPhotos={photos}
+          gear={gear}
+          images={thumbs.images}
+          home={home}
+          onBack={() => setOpenNight(null)}
+          onChanged={reload}
+          onOpenPhoto={(p) => {
+            const list = open?.photos.some((x) => x.id === p.id) ? open.photos : [p];
+            setLightbox({ list, index: list.findIndex((x) => x.id === p.id) });
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="sessions-page">
+      {header}
+      {nightPicker}
+
+      <PlannedSessions planned={planned} setPlanned={setPlanned} photos={photos} targets={targets} />
+
+      {nights.length === 0 ? (
         <div className="empty-library">
           <h2>No sessions yet</h2>
-
-          <p>Photos with a capture date are grouped into nights automatically.</p>
+          <p>
+            Import a folder of FITS or XISF subs and each night becomes a session, with its integration per
+            filter read from the headers. Photos with a capture date are grouped into nights too.
+          </p>
         </div>
       ) : (
         <>
           <section className="session-panel">
             <h2>Calendar</h2>
-
-            <CalendarHeatmap
-              sessions={sessions}
-              planned={planned}
-              photos={photos}
-              onSelect={(night) => {
-                setOpenNight(night);
-
-                requestAnimationFrame(() =>
-                  document.getElementById(`session-${night}`)?.scrollIntoView({ block: "center", behavior: "smooth" })
-                );
-              }}
-            />
+            <CalendarHeatmap sessions={nights} planned={planned} photos={photos} onSelect={setOpenNight} />
           </section>
 
           <div className="stat-grid">
-            <div className="stat-card">
-              <span>Nights</span>
-              <strong>{sessions.length}</strong>
-            </div>
-
-            <div className="stat-card">
-              <span>Total integration</span>
-              <strong>{formatDuration(totalSeconds)}</strong>
-            </div>
-
+            <div className="stat-card"><span>Nights</span><strong>{nights.length}</strong></div>
+            <div className="stat-card"><span>Total integration</span><strong>{formatDuration(totalSeconds)}</strong></div>
             <div className="stat-card">
               <span>Longest run</span>
-              <strong>
-                {streaks(sessions)} {streaks(sessions) === 1 ? "night" : "nights"}
-              </strong>
+              <strong>{streaks(nights)} {streaks(nights) === 1 ? "night" : "nights"}</strong>
             </div>
-
             {perYear.map(([year, seconds]) => (
-              <div key={year} className="stat-card">
-                <span>{year}</span>
-                <strong>{formatDuration(seconds)}</strong>
-              </div>
+              <div key={year} className="stat-card"><span>{year}</span><strong>{formatDuration(seconds)}</strong></div>
             ))}
           </div>
 
-          {goals.length > 0 && (
-            <section className="session-panel">
-              <h2>Goal progress</h2>
-
-              {goals.map(({ target, hours }) => (
-                <div key={target.id} className="goal-row">
-                  <span className="goal-name">{target.name}</span>
-
-                  <div className="goal-bar goal-bar-inline">
-                    <div
-                      className="goal-fill"
-                      style={{ width: `${Math.min(100, (hours / target.goal_hours) * 100)}%` }}
-                    />
-                  </div>
-
-                  <span className="goal-value">
-                    {hours.toFixed(1)} / {target.goal_hours} h
-                  </span>
-                </div>
-              ))}
-            </section>
-          )}
+          <IntegrationTotals rows={totals} targets={targets} photoHours={photoHours} />
 
           <div className="session-list">
-            {sessions.map((s) => {
-              const note = notes[s.night];
-              const open = openNight === s.night;
+            {nights.map((s) => {
+              const rating = s.stored?.rating ?? 0;
+              const names = s.targets.length > 0 ? s.targets.join(", ") : s.stored?.light_count ? "Imported subs" : "Untargeted frames";
 
               return (
                 <div
                   key={s.night}
                   id={`session-${s.night}`}
-                  className={`session-card ${open ? "session-card-open" : ""}`}
-                  onClick={() => setOpenNight(open ? null : s.night)}
+                  className="session-card"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setOpenNight(s.night)}
+                  onKeyDown={(e) => e.key === "Enter" && setOpenNight(s.night)}
                 >
                   <div className="session-date">
                     <strong>{s.date.getDate()}</strong>
-
-                    <span>
-                      {s.date.toLocaleDateString(undefined, { month: "short", year: "numeric" })}
-                    </span>
+                    <span>{s.date.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</span>
                   </div>
 
                   <div className="session-main">
-                    <h3>{s.targets.length > 0 ? s.targets.join(", ") : "Untargeted frames"}</h3>
+                    <h3>{names}</h3>
 
                     <div className="session-chips">
-                      <span className="chip">
-                        {s.photos.length} {s.photos.length === 1 ? "photo" : "photos"}
-                      </span>
-
+                      {s.photos.length > 0 && <span className="chip">{s.photos.length} {s.photos.length === 1 ? "photo" : "photos"}</span>}
+                      {!!s.stored?.light_count && <span className="chip">{s.stored.light_count} subs</span>}
                       {s.seconds > 0 && <span className="chip">{formatDuration(s.seconds)}</span>}
-
-                      <span className="chip">
-                        {s.moonName}, {s.moonIllumination}%
-                      </span>
-
-                      {s.equipment.map((e) => (
-                        <span key={e} className="chip chip-accent">
-                          {e}
-                        </span>
-                      ))}
+                      <span className="chip">{s.moonName}, {s.moonIllumination}%</span>
+                      {s.equipment.map((e) => <span key={e} className="chip chip-accent">{e}</span>)}
                     </div>
 
-                    {!open && note?.notes && <p className="session-note">{note.notes}</p>}
-
-                    {open && (
-                      <textarea
-                        className="metadata-textarea compact-textarea session-textarea"
-                        placeholder="Notes: seeing, guiding, problems..."
-                        defaultValue={note?.notes ?? ""}
-                        onClick={(e) => e.stopPropagation()}
-                        onBlur={(e) => {
-                          if (e.target.value !== (note?.notes ?? "")) {
-                            update(s.night, { notes: e.target.value });
-                          }
-                        }}
-                      />
-                    )}
+                    {s.stored?.notes && <p className="session-note">{s.stored.notes}</p>}
                   </div>
 
                   <div className="rating" onClick={(e) => e.stopPropagation()}>
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
-                        className={`rate-star ${(note?.rating ?? 0) >= n ? "rate-star-on" : ""}`}
-                        onClick={() => update(s.night, { rating: note?.rating === n ? 0 : n })}
+                        className={`rate-star ${rating >= n ? "rate-star-on" : ""}`}
+                        onClick={() => rate(s, rating === n ? 0 : n)}
                         aria-label={`Rate ${n}`}
                       >
-                        {"\u2605"}
+                        {"★"}
                       </button>
                     ))}
                   </div>

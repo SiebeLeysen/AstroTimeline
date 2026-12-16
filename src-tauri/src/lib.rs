@@ -8,6 +8,9 @@ mod event_repository;
 mod events_service;
 mod exif_service;
 mod filename_parser;
+mod frame_header;
+mod gear_repository;
+mod sub_repository;
 mod models;
 mod photo_repository;
 mod photo_event_repository;
@@ -24,7 +27,7 @@ use database::Db;
 use events_service::CelestialEvent;
 use tauri::State;
 use models::Photo;
-use settings_repository::SettingsView;
+use settings_repository::Settings;
 use target_repository::Target;
 
 // Async so window creation does not block the main thread (deadlocks on Windows).
@@ -154,8 +157,7 @@ fn remove_photo_event_tag(db: State<'_, Db>, photo_id: String, event_id: String)
     photo_event_repository::remove_tag(&db.lock(), photo_id, event_id).map_err(|e| e.to_string())
 }
 
-// The page reads and writes only these keys. The ASTAP path is set through choose_astap_program,
-// and the AstronomyAPI secret never leaves the backend.
+// The page reads and writes only these keys. The ASTAP path is set through choose_astap_program.
 const READABLE_SETTINGS: [&str; 2] = ["astap_path", "solve_fov"];
 const WRITABLE_SETTINGS: [&str; 1] = ["solve_fov"];
 
@@ -313,13 +315,144 @@ async fn relink_photos(app: tauri::AppHandle, db: State<'_, Db>) -> Result<Optio
 }
 
 #[tauri::command]
-fn get_session_notes(db: State<'_, Db>) -> Result<Vec<session_repository::SessionNote>, String> {
-    session_repository::get_notes(&db.lock()).map_err(|e| e.to_string())
+fn list_sessions(db: State<'_, Db>) -> Result<Vec<session_repository::Session>, String> {
+    session_repository::list_sessions(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_session_note(db: State<'_, Db>, night: String, notes: String, rating: i64) -> Result<(), String> {
-    session_repository::save_note(&db.lock(), night, notes, rating).map_err(|e| e.to_string())
+fn open_session(db: State<'_, Db>, night: String) -> Result<session_repository::Session, String> {
+    session_repository::open_session(&db.lock(), &night)
+}
+
+#[tauri::command]
+fn update_session(db: State<'_, Db>, id: String, update: session_repository::SessionUpdate) -> Result<(), String> {
+    session_repository::update_session(&mut db.lock(), &id, update)
+}
+
+#[tauri::command]
+fn delete_session(db: State<'_, Db>, id: String) -> Result<(), String> {
+    session_repository::delete_session(&db.lock(), &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_session_weather(
+    db: State<'_, Db>,
+    id: String,
+    latitude: f64,
+    longitude: f64,
+) -> Result<weather_service::WeatherForecast, String> {
+    let night = session_repository::get_session(&db.lock(), &id)
+        .map_err(|e| e.to_string())?
+        .ok_or("That session no longer exists")?
+        .night;
+
+    let (forecast, settled) = weather_service::fetch_night_weather(latitude, longitude, &night).await?;
+
+    // Past nights do not change once the archive has them, so they are kept.
+    if settled {
+        if let Ok(json) = serde_json::to_string(&forecast) {
+            session_repository::save_weather(&db.lock(), &id, &json).map_err(|e| e.to_string())?;
+        }
+    }
+
+    Ok(forecast)
+}
+
+#[tauri::command]
+fn list_subs(db: State<'_, Db>, session_id: String) -> Result<Vec<sub_repository::Sub>, String> {
+    sub_repository::list_subs(&db.lock(), &session_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_subs(db: State<'_, Db>, ids: Vec<String>) -> Result<(), String> {
+    sub_repository::delete_subs(&mut db.lock(), &ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_integration_totals(db: State<'_, Db>) -> Result<Vec<sub_repository::IntegrationRow>, String> {
+    sub_repository::integration_totals(&db.lock()).map_err(|e| e.to_string())
+}
+
+// The person picks the files or folder here, so the page can only import what they chose.
+// "files" picks frames, "folder" a folder of any number of nights, and with a night given,
+// everything in the folder is filed under that night.
+#[tauri::command]
+async fn import_frames(
+    app: tauri::AppHandle,
+    db: State<'_, Db>,
+    mode: String,
+    night: Option<String>,
+) -> Result<Option<sub_repository::ImportReport>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    if let Some(night) = &night {
+        session_repository::valid_night(night)?;
+    }
+
+    let paths: Vec<std::path::PathBuf> = match mode.as_str() {
+        "files" => {
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                app.dialog()
+                    .file()
+                    .set_title("Choose FITS or XISF subframes")
+                    .add_filter("FITS and XISF", &frame_header::FRAME_EXTENSIONS)
+                    .blocking_pick_files()
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+
+            let Some(picked) = picked else { return Ok(None) };
+
+            picked.into_iter().filter_map(|p| p.into_path().ok()).collect()
+        }
+        "folder" => {
+            let Some(folder) = pick(app, |dialog| dialog.set_title("Choose a folder of subframes").blocking_pick_folder()).await? else {
+                return Ok(None);
+            };
+
+            tauri::async_runtime::spawn_blocking(move || sub_repository::collect_frames(&folder))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        _ => return Err(format!("Unknown import mode {mode}")),
+    };
+
+    // Headers are read before taking the database, which stays free meanwhile.
+    let frames = tauri::async_runtime::spawn_blocking(move || sub_repository::read_frames(paths))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    sub_repository::store_frames(&mut db.lock(), frames, night.as_deref()).map(Some)
+}
+
+#[tauri::command]
+fn list_gear(db: State<'_, Db>) -> Result<Vec<gear_repository::Gear>, String> {
+    gear_repository::list_gear(&db.lock()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_gear(db: State<'_, Db>, input: gear_repository::GearInput) -> Result<gear_repository::Gear, String> {
+    gear_repository::create_gear(&db.lock(), input)
+}
+
+#[tauri::command]
+fn update_gear(db: State<'_, Db>, id: String, input: gear_repository::GearInput) -> Result<(), String> {
+    gear_repository::update_gear(&db.lock(), &id, input)
+}
+
+#[tauri::command]
+fn delete_gear(db: State<'_, Db>, id: String) -> Result<(), String> {
+    gear_repository::delete_gear(&db.lock(), &id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_photo_gear(db: State<'_, Db>) -> Result<Vec<gear_repository::PhotoGear>, String> {
+    gear_repository::get_photo_gear(&db.lock()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_photo_gear(db: State<'_, Db>, photo_id: String, gear_ids: Vec<String>) -> Result<(), String> {
+    gear_repository::set_photo_gear(&mut db.lock(), &photo_id, &gear_ids).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -353,30 +486,13 @@ fn delete_target(db: State<'_, Db>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_settings(db: State<'_, Db>) -> Result<SettingsView, String> {
-    settings_repository::load(&db.lock())
-        .map(|s| s.into_view())
-        .map_err(|e| e.to_string())
+fn get_settings(db: State<'_, Db>) -> Result<Settings, String> {
+    settings_repository::load(&db.lock()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_settings(
-    db: State<'_, Db>,
-    latitude: String,
-    longitude: String,
-    elevation: String,
-    astronomy_api_id: String,
-    astronomy_api_secret: Option<String>,
-) -> Result<(), String> {
-    settings_repository::save(
-        &db.lock(),
-        latitude,
-        longitude,
-        elevation,
-        astronomy_api_id,
-        astronomy_api_secret,
-    )
-    .map_err(|e| e.to_string())
+fn save_settings(db: State<'_, Db>, latitude: String, longitude: String, elevation: String) -> Result<(), String> {
+    settings_repository::save(&db.lock(), latitude, longitude, elevation).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -550,7 +666,21 @@ pub fn run() {
                 get_setting,
                 set_setting,
                 set_target_goal,
-                get_session_notes,
+                list_sessions,
+                open_session,
+                update_session,
+                delete_session,
+                fetch_session_weather,
+                list_subs,
+                delete_subs,
+                get_integration_totals,
+                import_frames,
+                list_gear,
+                create_gear,
+                update_gear,
+                delete_gear,
+                get_photo_gear,
+                set_photo_gear,
                 backup_database,
                 restore_database,
                 get_missing_photos,
@@ -558,7 +688,6 @@ pub fn run() {
                 get_planned_sessions,
                 create_planned_session,
                 delete_planned_session,
-                save_session_note,
                 solve_photo,
                 get_targets,
                 create_target,

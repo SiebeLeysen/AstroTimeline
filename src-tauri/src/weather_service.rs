@@ -64,6 +64,10 @@ pub async fn fetch_weather(latitude: f64, longitude: f64) -> Result<WeatherForec
         .await
         .map_err(|e| e.to_string())?;
 
+    parse_forecast(&json)
+}
+
+fn parse_forecast(json: &Value) -> Result<WeatherForecast, String> {
     let hourly = &json["hourly"];
 
     let times: Vec<i64> = hourly["time"]
@@ -112,4 +116,57 @@ pub async fn fetch_weather(latitude: f64, longitude: f64) -> Result<WeatherForec
         timezone: json["timezone"].as_str().unwrap_or("").to_string(),
         hours,
     })
+}
+
+
+const NIGHT_HOURS: &str =
+    "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,wind_speed_10m,temperature_2m,dew_point_2m,weather_code";
+
+/// Hourly weather from noon on the night's date to noon the next day.
+/// Nights more than a week old come from the Open-Meteo archive and no longer change (settled = true);
+/// recent ones come from the forecast service, which still keeps them.
+pub async fn fetch_night_weather(latitude: f64, longitude: f64, night: &str) -> Result<(WeatherForecast, bool), String> {
+    let start = chrono::NaiveDate::parse_from_str(night, "%Y-%m-%d").map_err(|_| format!("{} is not a night", night))?;
+    let end = start + chrono::Duration::days(1);
+    let today = chrono::Local::now().date_naive();
+
+    if start > today {
+        return Err("That night has not happened yet".to_string());
+    }
+
+    let settled = (today - end).num_days() > 7;
+    let url = if settled {
+        "https://archive-api.open-meteo.com/v1/archive"
+    } else {
+        "https://api.open-meteo.com/v1/forecast"
+    };
+
+    let client = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("AstroTimeline")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let json: Value = client
+        .get(url)
+        .query(&[
+            ("latitude", latitude.to_string()),
+            ("longitude", longitude.to_string()),
+            ("hourly", NIGHT_HOURS.to_string()),
+            ("start_date", start.to_string()),
+            ("end_date", end.to_string()),
+            ("timezone", "auto".to_string()),
+            ("timeformat", "unixtime".to_string()),
+            ("wind_speed_unit", "ms".to_string()),
+        ])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok((parse_forecast(&json)?, settled))
 }
