@@ -56,8 +56,12 @@ export function referenceCategories(target: ReferenceTarget): string[] {
       : /nebula/i.test(target.kind ?? "") ? "nebula" : "";
   const qualified = common && qualifier && !/\b(?:galaxy|nebula|cluster)\b/i.test(common)
     ? categoryName(`${common} (${qualifier})`) : null;
+  // Commons often files a short common name under its full form: "Beehive Cluster".
+  const suffix = qualifier === "star cluster" ? "Cluster" : qualifier ? qualifier[0].toUpperCase() + qualifier.slice(1) : "";
+  const full = common && suffix && !/\b(?:galaxy|nebula|cluster)\b/i.test(common)
+    ? categoryName(`${common} ${suffix}`) : null;
   const preferred = match?.[1] === "M"
-    ? [common, qualified, category] : [category, common, qualified];
+    ? [common, full, qualified, category] : [category, common, full, qualified];
   return [...new Set(preferred.filter((value): value is string => Boolean(value)))];
 }
 
@@ -122,8 +126,8 @@ function photoFromPage(
       !["image/jpeg", "image/png", "image/tiff", "image/webp"].includes(String(info.mime))) return null;
 
   const description = metadataValue(metadata, "ImageDescription");
-  const unsuitableTitle = /\b(?:map|finder|stellarium|screenshot|infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
-  const unsuitableDescription = /\b(?:(?:star |finder |sky )?(?:map|chart) of|stellarium|screenshot|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
+  const unsuitableTitle = /\b(?:map|finder|stellarium|screenshot|observatory|vlt|paranal|landscape|dome|infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
+  const unsuitableDescription = /\b(?:(?:star |finder |sky )?(?:map|chart) of|stellarium|screenshot|very large telescope|paranal|landscape|telescope (?:building|dome|enclosure)|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
   const mentionsInfrared = /\b(?:infrared|infrarouge|nircam|near[\s-]?ir|mid[\s-]?ir|spitzer|wise|2mass)\b/i;
   const opticalChannels = /\b(?:assembled|generated|made|produced) from (?:the )?red,? green,? (?:and )?blue\b/i;
   const author = metadataValue(metadata, "Attribution") || metadataValue(metadata, "Artist");
@@ -168,11 +172,17 @@ export function referencePhotosFromResponse(
   const pages = object(query.pages);
   if (!pages) throw new Error("Invalid Wikimedia Commons image results");
 
+  // In a category listing, files that name the object ("NGC752.jpg") come first: the others
+  // may show it only as a speck above a landscape or a telescope.
+  const named = (page: unknown) => {
+    const title = object(page)?.title;
+    return fromCategory && typeof title === "string" && titleMatches(title, target) ? 0 : 1;
+  };
   return Object.values(pages)
     .sort((a, b) => {
       const aIndex = object(a)?.index;
       const bIndex = object(b)?.index;
-      return (typeof aIndex === "number" ? aIndex : Infinity) -
+      return named(a) - named(b) || (typeof aIndex === "number" ? aIndex : Infinity) -
         (typeof bIndex === "number" ? bIndex : Infinity);
     })
     .map((page) => photoFromPage(page, target, requireColourEvidence, fromCategory))
@@ -201,9 +211,10 @@ function searchCategory(
 // nebulae.jpg" for IC 1848), which search's name check misses. Listing is also not rationed
 // like full-text search, which answers "Search is currently too busy" under load. The
 // infrared, false-colour, diagram and licence checks still apply.
-// Only a catalogue category ("Messier 44") is the object's own: a common-name category such
-// as "Beehive" can be about something else entirely, so its files must still name the object.
-const CATALOGUE_CATEGORY = /^(?:Messier|NGC|IC|Caldwell) \d+[A-Z]?$/;
+// A catalogue category ("Messier 44") or one that says what the object is ("Beehive Cluster",
+// "Pleiades (star cluster)") is the object's own. A bare common name such as "Beehive" can be
+// about something else entirely, so its files must still name the object.
+const CATALOGUE_CATEGORY = /^(?:(?:Messier|NGC|IC|Caldwell) \d+[A-Z]?|.+\b(?:Cluster|Nebula|Galaxy)|.+ \((?:star cluster|nebula|galaxy)\))$/;
 
 function listCategory(category: string, target: ReferenceTarget, signal: AbortSignal) {
   const ownCategory = CATALOGUE_CATEGORY.test(category);

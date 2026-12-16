@@ -66,7 +66,7 @@ test("builds safe exact-category searches from target identifiers and unique nam
   assert.deepEqual(referenceCategories(target), ["Orion Nebula", "Messier 42"]);
   assert.deepEqual(referenceCategories({ name: "NGC 06992", commonName: "" }), ["NGC 6992"]);
   assert.deepEqual(referenceCategories({ name: "M45", commonName: "Pleiades", kind: "Open cluster" }), [
-    "Pleiades", "Pleiades (star cluster)", "Messier 45",
+    "Pleiades", "Pleiades Cluster", "Pleiades (star cluster)", "Messier 45",
   ]);
   assert.deepEqual(referenceCategories({ name: "M42", commonName: 'Orion" OR anything' }), ["Messier 42"]);
   assert.deepEqual(referenceCategories({ name: "unknown", commonName: "" }), []);
@@ -337,4 +337,13 @@ test("a common-name category must name the object; maps and planetarium screensh
   subscription.release();
   assert.deepEqual(photos.map((p) => p.url), ["https://upload.wikimedia.org/m44.jpg"]);
   await tick();
+});
+
+test("in a catalogue category, files that name the object come first and landscapes are skipped", () => {
+  const photos = referencePhotosFromResponse(response(
+    page("File:ESO sky above an observatory.jpg", { info: { thumburl: "https://upload.wikimedia.org/eso.jpg" } }),
+    page("File:Starry night.jpg", { info: { thumburl: "https://upload.wikimedia.org/sky.jpg" } }),
+    page("File:NGC752.jpg", { info: { thumburl: "https://upload.wikimedia.org/ngc752.jpg" } }),
+  ), { name: "NGC 752", commonName: "" }, false, true);
+  assert.deepEqual(photos.map((p) => p.url), ["https://upload.wikimedia.org/ngc752.jpg", "https://upload.wikimedia.org/sky.jpg"]);
 });
