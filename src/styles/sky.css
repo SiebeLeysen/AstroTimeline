@@ -233,3 +233,14 @@
   margin-left: 4px;
   opacity: 0.7;
 }
+
+/* Long names keep the full width; details go underneath rather than squeezing them. */
+.sky-atlas-list span {
+  flex: 1;
+  min-width: 0;
+}
+
+.sky-atlas-ideas li {
+  flex-direction: column;
+  gap: 0;
+}

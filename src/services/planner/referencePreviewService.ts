@@ -169,8 +169,37 @@ export function referencePhotosFromResponse(
     .filter((photo): photo is ReferencePhoto => photo !== null);
 }
 
+const SEARCH_TOO_BUSY = /too busy|HTTP 50[234]/i;
+
+// Full-text search is rationed on Commons and answers "Search is currently too busy" under
+// load; listing the category's files directly is not, so it stands in for the search then.
+// Without the search's "RGB" hint, the listing only accepts files that show colour evidence.
 async function searchCategory(
   category: string,
+  target: ReferenceTarget,
+  signal: AbortSignal,
+  requireColourEvidence: boolean,
+) {
+  try {
+    return await queryCommons({
+      generator: "search",
+      gsrsearch: `incategory:"${category}"${requireColourEvidence ? "" : " RGB"}`,
+      gsrnamespace: "6",
+      gsrlimit: "10",
+    }, target, signal, requireColourEvidence);
+  } catch (error) {
+    if (signal.aborted || !SEARCH_TOO_BUSY.test(String(error))) throw error;
+    return queryCommons({
+      generator: "categorymembers",
+      gcmtitle: `Category:${category}`,
+      gcmtype: "file",
+      gcmlimit: "30",
+    }, target, signal, true);
+  }
+}
+
+async function queryCommons(
+  generator: Record<string, string>,
   target: ReferenceTarget,
   signal: AbortSignal,
   requireColourEvidence: boolean,
@@ -178,10 +207,7 @@ async function searchCategory(
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
     action: "query",
-    generator: "search",
-    gsrsearch: `incategory:"${category}"${requireColourEvidence ? "" : " RGB"}`,
-    gsrnamespace: "6",
-    gsrlimit: "10",
+    ...generator,
     prop: "imageinfo",
     iiprop: "url|size|mime|extmetadata",
     iiurlwidth: "250",

@@ -209,8 +209,9 @@ test("horizontal export follows a left-to-right axis with tightly fitted portrai
   const blob = await renderTimelineExport([photo("a"), photo("b"), photo("c")], {
     ...options, orientation: "horizontal",
   });
-  const { width, height } = JSON.parse(await blob.text());
-  assert.ok(width > height);
+  const { width } = JSON.parse(await blob.text());
+  const rightEdge = Math.max(...panels.slice(1).map((panel) => panel.x + panel.w));
+  assert.ok(Math.abs(width / 2 - (rightEdge + 60)) <= 1, "the poster ends just after its last card");
   assert.equal(lines[0][2], lines[1][2], "axis is horizontal");
   assert.ok(lines[1][1] > lines[0][1]);
   assert.ok(markers[0][0] < markers[1][0] && markers[1][0] < markers[2][0]);
@@ -351,6 +352,17 @@ test("one card per observing night, with its targets, integration, setup and nig
   assert.ok(texts.includes("2 nights / 3 targets / 1h 30m integration"));
   assert.ok(!texts.includes("Clear and calm"), "notes only when asked for");
   assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
+});
+
+test("axis labels name each night, with the year only where it starts or changes", async () => {
+  const items = [photo("a", "2024-12-30T21:00:00"), photo("b", "2025-01-03T21:00:00"), photo("c", "2025-01-09T21:00:00")];
+  await renderTimelineExport(items, options);
+  const label = (d, withYear) => new Date(d).toLocaleDateString(undefined, withYear
+    ? { year: "numeric", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
+  for (const expected of [label("2024-12-30T12:00", true), label("2025-01-03T12:00", true), label("2025-01-09T12:00", false)]) {
+    assert.ok(texts.includes(expected), expected);
+  }
+  assert.ok(!texts.includes("2025"));
 });
 
 test("session notes and totals fill in what the photos do not record", () => {

@@ -269,3 +269,26 @@ test("retries a short Wikimedia rate limit and can cancel the wait", async () =>
   assert.equal(attempts, 1);
   await tick();
 });
+
+test("lists the category's files when Commons search is too busy", async () => {
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    urls.push(params.get("generator"));
+    if (params.get("generator") === "search") {
+      return ok({ error: { code: "search-too-busy", info: "Search is currently too busy. Please try again later." } });
+    }
+    assert.equal(params.get("gcmtitle"), "Category:NGC 3005");
+    assert.equal(params.get("gcmtype"), "file");
+    return ok(response(
+      page("File:NGC 3005 mono.jpg", { metadata: { ImageDescription: value("A luminance frame.") } }),
+      page("File:NGC 3005 colour.jpg", { metadata: { ImageDescription: value("A colour photograph.") } }),
+    ));
+  };
+  const subscription = acquireReferencePhotos({ name: "NGC 3005", commonName: "" });
+  const photos = await subscription.promise;
+  subscription.release();
+  assert.equal(photos.length, 1, "only files with colour evidence are taken from a plain listing");
+  assert.deepEqual(urls, ["search", "categorymembers"]);
+  await tick();
+});
