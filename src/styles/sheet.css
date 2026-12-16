@@ -225,6 +225,15 @@
   margin-top: 16px;
 }
 
+.target-photo-card {
+  cursor: pointer;
+}
+
+.target-photo-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .target-card {
   display: flex;
   align-items: center;

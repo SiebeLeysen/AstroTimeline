@@ -10,6 +10,7 @@ import { CatalogObject, getCatalog } from "../services/planner/plannerService";
 import { TargetSheet } from "../components/TargetSheet";
 import { SkyCoverage, TonightWindow } from "../components/SkyCoverage";
 import { TargetOverview } from "../components/TargetOverview";
+import { Lightbox } from "../components/Lightbox";
 import { getSettings } from "../services/astronomy/eventService";
 import {
   createTarget,
@@ -106,6 +107,9 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
   // The sky details sheet opens on request, so a target shows one panel at a time.
   const [skyOpen, setSkyOpen] = useState(false);
   useEffect(() => setSkyOpen(false), [selectedKey]);
+  // Index into the selected target's photos shown in the image viewer.
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  useEffect(() => setViewerIndex(null), [selectedKey]);
 
   useIntent("targets", intent, (i) => {
     if (i.targetId) setSelectedKey(i.targetId);
@@ -471,8 +475,21 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
                   </p>
                 )}
 
-                {selected.photos.map((photo) => (
-                  <div key={photo.id} className="photo-library-card">
+                {selected.photos.map((photo, index) => (
+                  <div
+                    key={photo.id}
+                    className="photo-library-card target-photo-card"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Open photo of ${selected.name}`}
+                    onClick={() => setViewerIndex(index)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setViewerIndex(index);
+                      }
+                    }}
+                  >
                     <div className="photo-placeholder compact-photo">
                       {images[photo.id] && (
                         <img
@@ -509,6 +526,16 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
           )}
         </div>
       </div>
+
+      {selected && viewerIndex !== null && selected.photos[viewerIndex] && (
+        <Lightbox
+          photos={selected.photos}
+          targetNames={new Map()}
+          index={viewerIndex}
+          onIndex={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+        />
+      )}
 
       {selected?.target && skyOpen && (
         <TargetSheet
