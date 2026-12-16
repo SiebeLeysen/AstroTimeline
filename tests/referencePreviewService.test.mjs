@@ -182,30 +182,31 @@ test("deduplicates searches, reuses results, and retains per-image credits", asy
 
 test("limits concurrent searches and cancels abandoned queued or active work", async () => {
   const calls = deferredFetch();
-  const requests = [2001, 2002, 2003, 2004, 2005].map((number) =>
+  const requests = [2001, 2002, 2003, 2004, 2005, 2006, 2007].map((number) =>
     acquireReferencePhotos({ name: `NGC ${number}`, commonName: "" }),
   );
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4, "four lookups at a time");
 
-  const cancelledQueued = assert.rejects(requests[4].promise, { name: "AbortError" });
-  requests[4].release();
+  const cancelledQueued = assert.rejects(requests[6].promise, { name: "AbortError" });
+  requests[6].release();
   await cancelledQueued;
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 
   const cancelledActive = assert.rejects(requests[0].promise, { name: "AbortError" });
   requests[0].release();
   await cancelledActive;
   await tick();
-  assert.equal(calls.length, 3);
-  assert.match(new URL(calls[2].url).searchParams.get("gsrsearch"), /NGC 2003/);
+  assert.equal(calls.length, 5);
+  assert.match(new URL(calls[4].url).searchParams.get("gsrsearch"), /NGC 2005/);
   calls[1].resolve(ok(response(page("File:NGC 2002 RGB.jpg"))));
   await tick();
-  assert.equal(calls.length, 4);
-  assert.match(new URL(calls[3].url).searchParams.get("gsrsearch"), /NGC 2004/);
-  assert.ok(calls.every((call) => !call.url.includes("2005")));
-  calls[2].resolve(ok(response(page("File:NGC 2003 RGB.jpg"))));
-  calls[3].resolve(ok(response(page("File:NGC 2004 RGB.jpg"))));
-  await Promise.all(requests.slice(1, 4).map((request) => request.promise));
+  assert.equal(calls.length, 6);
+  assert.match(new URL(calls[5].url).searchParams.get("gsrsearch"), /NGC 2006/);
+  assert.ok(calls.every((call) => !call.url.includes("2007")));
+  for (const [index, number] of [[2, 2003], [3, 2004], [4, 2005], [5, 2006]]) {
+    calls[index].resolve(ok(response(page(`File:NGC ${number} RGB.jpg`))));
+  }
+  await Promise.all(requests.slice(1, 6).map((request) => request.promise));
   requests.forEach((request) => request.release());
   await tick();
 });
@@ -312,5 +313,28 @@ test("lists the category when search finds nothing whose name matches", async ()
   assert.equal((await subscription.promise).length, 1);
   subscription.release();
   assert.deepEqual(steps, ["search", "categorymembers"]);
+  await tick();
+});
+
+test("a common-name category must name the object; maps and planetarium screenshots are skipped", async () => {
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    if (params.get("generator") === "search") return ok({ batchcomplete: "" });
+    const category = params.get("gcmtitle");
+    if (category === "Category:Beehive") {
+      return ok(response(
+        page("File:Beekeeper at hives.jpg", { info: { thumburl: "https://upload.wikimedia.org/bees.jpg" } }),
+        page("File:M44 Beehive Cluster RGB.jpg", { info: { thumburl: "https://upload.wikimedia.org/m44.jpg" } }),
+      ));
+    }
+    return ok(response(
+      page("File:NGC 2632 map.png", { info: { thumburl: "https://upload.wikimedia.org/map.png" } }),
+      page("File:Praesepe in Stellarium.jpg", { info: { thumburl: "https://upload.wikimedia.org/st.jpg" } }),
+    ));
+  };
+  const subscription = acquireReferencePhotos({ name: "M44", commonName: "Beehive", kind: "Open cluster" });
+  const photos = await subscription.promise;
+  subscription.release();
+  assert.deepEqual(photos.map((p) => p.url), ["https://upload.wikimedia.org/m44.jpg"]);
   await tick();
 });

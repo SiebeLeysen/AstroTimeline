@@ -31,7 +31,8 @@ const cache = new Map<string, ReferencePhoto[]>();
 const pending = new Map<string, PendingReference>();
 const queue: PendingReference[] = [];
 const MAX_CACHE = 100;
-const MAX_ACTIVE = 2;
+// Wikimedia allows a few parallel API requests; more cards then fill in at once rather than in turn.
+const MAX_ACTIVE = 4;
 // Up to three requests per name: search, category listing, broader search.
 const TIMEOUT_MS = 12000;
 let active = 0;
@@ -121,8 +122,8 @@ function photoFromPage(
       !["image/jpeg", "image/png", "image/tiff", "image/webp"].includes(String(info.mime))) return null;
 
   const description = metadataValue(metadata, "ImageDescription");
-  const unsuitableTitle = /\b(?:infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
-  const unsuitableDescription = /\b(?:false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
+  const unsuitableTitle = /\b(?:map|finder|stellarium|screenshot|infrared|infrarouge|nircam|nir|mir|near[\s-]?ir|mid[\s-]?ir|irac|spitzer|wise|2mass|ultraviolet|x[\s-]?ray|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|sho|sii|oiii|pan[\s-]?starrs?|pans|dss|diagram|chart|drawing|illustration|simulation)\b/i;
+  const unsuitableDescription = /\b(?:(?:star |finder |sky )?(?:map|chart) of|stellarium|screenshot|false[\s-]?colou?r|hubble[\s-]+palette|narrow[\s-]?band|s[\s-]?ii|sho|infrared (?:image|view|photograph)|pan[\s-]?starrs?|x[\s-]?rays?|gamma[\s-]?rays?|ultraviolet|radio (?:image|data|emission)|chandra)\b/i;
   const mentionsInfrared = /\b(?:infrared|infrarouge|nircam|near[\s-]?ir|mid[\s-]?ir|spitzer|wise|2mass)\b/i;
   const opticalChannels = /\b(?:assembled|generated|made|produced) from (?:the )?red,? green,? (?:and )?blue\b/i;
   const author = metadataValue(metadata, "Attribution") || metadataValue(metadata, "Artist");
@@ -200,13 +201,18 @@ function searchCategory(
 // nebulae.jpg" for IC 1848), which search's name check misses. Listing is also not rationed
 // like full-text search, which answers "Search is currently too busy" under load. The
 // infrared, false-colour, diagram and licence checks still apply.
+// Only a catalogue category ("Messier 44") is the object's own: a common-name category such
+// as "Beehive" can be about something else entirely, so its files must still name the object.
+const CATALOGUE_CATEGORY = /^(?:Messier|NGC|IC|Caldwell) \d+[A-Z]?$/;
+
 function listCategory(category: string, target: ReferenceTarget, signal: AbortSignal) {
+  const ownCategory = CATALOGUE_CATEGORY.test(category);
   return queryCommons({
     generator: "categorymembers",
     gcmtitle: `Category:${category}`,
     gcmtype: "file",
     gcmlimit: "30",
-  }, target, signal, false, true);
+  }, target, signal, !ownCategory, ownCategory);
 }
 
 async function queryCommons(
