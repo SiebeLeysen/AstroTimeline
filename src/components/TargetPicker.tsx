@@ -3,15 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { notify } from "./toast";
 
 import { createTarget, Target } from "../services/targetService";
+import { targetDisplayName } from "../services/astronomy/catalogNames";
 
 interface Props {
   targets: Target[];
+  targetNames?: ReadonlyMap<string, string>;
   value: string;
   onChange: (id: string) => void;
   onCreated: (target: Target) => void;
 }
 
-export function TargetPicker({ targets, value, onChange, onCreated }: Props) {
+export function TargetPicker({ targets, targetNames, value, onChange, onCreated }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -19,6 +21,7 @@ export function TargetPicker({ targets, value, onChange, onCreated }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   const selected = targets.find((t) => t.id === value);
+  const displayName = (name: string) => targetNames ? targetDisplayName(name, targetNames) : name;
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +40,7 @@ export function TargetPicker({ targets, value, onChange, onCreated }: Props) {
   const trimmed = query.trim();
 
   const matches = targets.filter((t) =>
-    t.name.toLowerCase().includes(trimmed.toLowerCase())
+    `${t.name} ${displayName(t.name)}`.toLowerCase().includes(trimmed.toLowerCase())
   );
 
   const exactMatch = targets.some(
@@ -71,7 +74,7 @@ export function TargetPicker({ targets, value, onChange, onCreated }: Props) {
         onClick={() => setOpen((o) => !o)}
       >
         <span className={selected ? "" : "muted"}>
-          {selected ? selected.name : "No target"}
+          {selected ? displayName(selected.name) : "No target"}
         </span>
 
         <span className="target-picker-arrow">{"\u25be"}</span>
@@ -108,7 +111,12 @@ export function TargetPicker({ targets, value, onChange, onCreated }: Props) {
                 className={`target-option ${t.id === value ? "selected" : ""}`}
                 onClick={() => choose(t.id)}
               >
-                {t.name}
+                <span>
+                  {displayName(t.name)}
+                  {t.name !== displayName(t.name) && (
+                    <small className="target-option-designation">{t.name}</small>
+                  )}
+                </span>
 
                 {t.id === value && <span>{"\u2713"}</span>}
               </button>

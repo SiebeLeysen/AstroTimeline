@@ -138,6 +138,31 @@
   font-size: 0.9rem;
 }
 
+.survey-preview-error {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.survey-preview-retry {
+  border: 0;
+  padding: 2px 6px;
+  background: transparent;
+  color: #93c5fd;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.solar-preview-swap {
+  position: relative;
+}
+
+.solar-photo-pending {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
 .sheet-frame {
   position: absolute;
   top: 50%;

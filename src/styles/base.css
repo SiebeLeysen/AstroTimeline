@@ -12,6 +12,24 @@
   --red: #ef4444;
 
   --card-w: 220px;
+  color-scheme: dark;
+}
+
+.loading-shimmer {
+  background: linear-gradient(100deg, rgba(148, 163, 184, 0.08) 25%, rgba(148, 163, 184, 0.2) 45%, rgba(148, 163, 184, 0.08) 65%);
+  background-size: 200% 100%;
+  animation: loading-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes loading-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-shimmer {
+    animation: none;
+  }
 }
 
 * {

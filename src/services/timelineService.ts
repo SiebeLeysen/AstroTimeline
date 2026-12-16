@@ -5,6 +5,26 @@ import { TimelineItem } from "../types/timeline";
 import { loadEvents } from "./astronomy/eventService";
 import { getPlannedSessions, isPlanDone } from "./sessionService";
 
+// Decodes the thumbnail once so cards can pick a layout before they render.
+async function imageAspect(src: string): Promise<number | undefined> {
+  try {
+    const img = new Image();
+
+    img.src = src;
+    await img.decode();
+
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      return img.naturalWidth / img.naturalHeight;
+    }
+
+    console.error("Decoded timeline thumbnail has no dimensions.");
+    return undefined;
+  } catch (error) {
+    console.error("Could not decode timeline thumbnail dimensions:", error);
+    return undefined;
+  }
+}
+
 async function getEventItems(): Promise<TimelineItem[]> {
   try {
     const { events } = await loadEvents();
@@ -47,9 +67,11 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
           photo.file_path,
           800
         );
-      } catch {
-        image = undefined;
+      } catch (error) {
+        console.error("Could not load timeline thumbnail:", photo.file_path, error);
       }
+
+      const aspect = image ? await imageAspect(image) : undefined;
 
       const timestamp =
         photo.capture_date
@@ -67,12 +89,15 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
           photo.target_name ??
           "Untitled Target",
 
+        targetName: photo.target_name,
+
         timestamp,
 
         description:
           photo.notes ?? undefined,
 
         image,
+        imageAspect: aspect,
         filePath: photo.file_path,
       };
     })
@@ -94,6 +119,7 @@ async function getPlannedItems(): Promise<TimelineItem[]> {
           id: `planned-${p.id}`,
           type: "event" as const,
           title: `Planned: ${p.target_name}`,
+          targetName: p.target_name,
           timestamp: new Date(y, m - 1, d, 21, 0, 0),
           description: p.notes || "Planned imaging session.",
           source: "Planned session",

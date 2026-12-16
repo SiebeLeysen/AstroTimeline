@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { Observer } from "astronomy-engine";
 
 import { moonStatus } from "./timeline/moon";
@@ -18,9 +18,15 @@ interface Props {
   fov: Fov | null;
   planned: PlannedSession[];
   onPlan: (night: string, name: string) => void;
+  selected: number;
+  onSelect: (index: number) => void;
 }
 
-const DAYS = 7;
+export const DAYS = 7;
+
+// Later days start at noon, so the window runs from that evening's sunset.
+export const nightBase = (offset: number, now = new Date()) =>
+  offset === 0 ? now : new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12, 0, 0);
 
 const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
@@ -35,15 +41,13 @@ function scoreClass(score: number) {
   return "score-poor";
 }
 
-export function WeeklyOutlook({ observer, weather, catalog, fov, planned, onPlan }: Props) {
-  const [selected, setSelected] = useState(0);
+export function WeeklyOutlook({ observer, weather, catalog, fov, planned, onPlan, selected, onSelect }: Props) {
 
   const days = useMemo(() => {
     const now = new Date();
 
     return Array.from({ length: DAYS }, (_, d) => {
-      // Later days start at noon, so the window runs from that evening's sunset.
-      const base = d === 0 ? now : new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, 12, 0, 0);
+      const base = nightBase(d, now);
       const night = getNightWindow(observer, base);
       const report = buildSkyReport(weather, night, observer, base);
       const mid = night.samples[Math.floor(night.samples.length / 2)]?.date ?? base;
@@ -86,7 +90,8 @@ export function WeeklyOutlook({ observer, weather, catalog, fov, planned, onPlan
             <button
               key={d.key}
               className={`week-day ${i === selected ? "week-day-active" : ""}`}
-              onClick={() => setSelected(i)}
+              aria-pressed={i === selected}
+              onClick={() => onSelect(i)}
             >
               <span className="week-date">
                 {i === 0 ? "Tonight" : d.base.toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}

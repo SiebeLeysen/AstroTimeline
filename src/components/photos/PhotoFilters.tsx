@@ -1,4 +1,5 @@
 import { Dropdown } from "../Dropdown";
+import { targetDisplayName } from "../../services/astronomy/catalogNames";
 
 interface Option {
   value: string;
@@ -17,6 +18,7 @@ interface Props {
   sort: string;
   onSort: (v: string) => void;
   facets: { targets: string[]; equipment: string[]; years: string[] };
+  targetNames: ReadonlyMap<string, string>;
   countText: string;
   selectMode: boolean;
   onToggleSelect: () => void;
@@ -44,7 +46,13 @@ export function PhotoFilters(p: Props) {
         onChange={(e) => p.onQuery(e.target.value)}
       />
 
-      <Dropdown className="filter-dropdown" value={p.target} onChange={p.onTarget} options={withAll("All targets", p.facets.targets)} />
+      <Dropdown className="filter-dropdown" value={p.target} onChange={p.onTarget} options={[
+        { value: "", label: "All targets" },
+        ...p.facets.targets.map((value) => {
+          const label = targetDisplayName(value, p.targetNames);
+          return { value, label, sub: label !== value ? value : undefined };
+        }),
+      ]} />
 
       <Dropdown className="filter-dropdown" value={p.equipment} onChange={p.onEquipment} options={withAll("All equipment", p.facets.equipment)} />
 

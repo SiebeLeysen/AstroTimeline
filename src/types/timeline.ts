@@ -11,11 +11,18 @@ export interface TimelineItem {
 
   title: string;
 
+  // The saved target remains unchanged when a catalogue common name is displayed.
+  targetName?: string;
+  catalogDesignation?: string;
+
   timestamp: Date;
 
   description?: string;
 
   image?: string;
+
+  // Width divided by height of the preview image, when known.
+  imageAspect?: number;
 
   filePath?: string;
 

@@ -36,5 +36,5 @@ export function moonStatus(date: Date) {
     : angle < 276 ? "Last quarter"
     : "Waning crescent";
 
-  return { name, illumination: Math.round(illumination * 100) };
+  return { name, angle, illumination: Math.round(illumination * 100) };
 }

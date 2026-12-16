@@ -1,5 +1,7 @@
+import type { CSSProperties } from "react";
 import { TimelineItem } from "../../types/timeline";
 import { VisibilityBadge } from "../VisibilityBadge";
+import { isPortraitPhoto } from "./photoLayout";
 import {
   formatEventDate,
   formatEventTime,
@@ -15,9 +17,15 @@ interface Props {
   compact?: boolean;
   dense?: boolean;
   onClick: () => void;
+  exportSelection?: ExportSelection;
 }
 
-export const COMPACT_WIDTH = 150;
+export interface ExportSelection {
+  selectedIds: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}
+
+export const COMPACT_WIDTH = 180;
 
 export function TimelineNode({
   item,
@@ -29,6 +37,7 @@ export function TimelineNode({
   compact,
   dense,
   onClick,
+  exportSelection,
 }: Props) {
   const connector = (
     <div
@@ -41,13 +50,24 @@ export function TimelineNode({
   );
 
   const isEvent = item.type === "event";
+  const exportSelectable = !!exportSelection && !isEvent;
+  const exportChecked = exportSelectable && exportSelection.selectedIds.has(item.id);
+  const portrait = isPortraitPhoto(item);
+  const preview = item.image && (
+    <img
+      src={item.image}
+      alt={item.title}
+      className="thumbnail"
+    />
+  );
 
-  // Future events only show a name; the details panel has the rest.
+  // Future events keep a small dated card; the details panel has the rest.
   const compactCard = (
     <div
       onClick={onClick}
       className={`node-card node-card-compact event-card ${selected ? "node-card-selected" : ""}`}
     >
+      <div className="timeline-card-date">{formatEventDate(item.timestamp)}</div>
       <div className="timeline-card-title">
         {item.favorite && <span className="card-star">{"\u2605"} </span>}
 
@@ -59,7 +79,18 @@ export function TimelineNode({
   const card = (
     <div
       onClick={onClick}
-      className={`node-card ${dense ? "node-card-dense" : ""} ${isEvent
+      data-timeline-photo-id={!isEvent ? item.id : undefined}
+      role={exportSelectable ? "checkbox" : undefined}
+      aria-checked={exportSelectable ? exportChecked : undefined}
+      aria-label={exportSelectable ? `Include ${item.title} in export` : undefined}
+      tabIndex={exportSelectable ? 0 : undefined}
+      onKeyDown={exportSelectable ? (e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          onClick();
+        }
+      } : undefined}
+      className={`node-card ${exportSelectable ? "export-selectable" : ""} ${exportChecked ? "export-checked" : ""} ${dense ? "node-card-dense" : ""} ${!isEvent && !item.image ? "photo-card-no-preview" : ""} ${portrait ? "photo-card-portrait" : ""} ${isEvent
         ? "event-card"
         : "photo-card"
         } ${selected
@@ -67,44 +98,56 @@ export function TimelineNode({
           : ""
         }`}
     >
-      {item.image && (
-        <img
-          src={item.image}
-          alt={item.title}
-          className="thumbnail"
-        />
-      )}
-
-      <div className="timeline-card-title">
-        {item.favorite && (
-          <span className="card-star">{"\u2605"} </span>
-        )}
-
-        {item.title}
-      </div>
-
-      <div className="timeline-card-date">
-        {formatEventDate(item.timestamp)}
-
-        {isEvent && item.hasTime && (
-          <span className="timeline-card-time">
-            {formatEventTime(item.timestamp)}
-          </span>
-        )}
-      </div>
-
-      {isEvent && item.source && (
-        <div className="timeline-card-source">
-          {item.source}
+      {exportSelectable && <span className="timeline-export-check" aria-hidden="true">{exportChecked ? "\u2713" : ""}</span>}
+      {isEvent ? preview : item.image && (
+        <div
+          className="timeline-photo-preview"
+          style={portrait ? ({ "--photo-aspect": item.imageAspect } as CSSProperties) : undefined}
+        >
+          <img
+            src={item.image}
+            alt=""
+            aria-hidden="true"
+            className="timeline-photo-ambient"
+          />
+          {preview}
         </div>
       )}
 
-      {isEvent && (
-        <VisibilityBadge
-          visible={item.visible}
-          note={item.visibilityNote}
-        />
-      )}
+      <div className="timeline-card-content">
+        <div className="timeline-card-title">
+          {item.favorite && (
+            <span className="card-star">{"\u2605"} </span>
+          )}
+
+          {item.title}
+        </div>
+
+        <div className="timeline-card-date">
+          {formatEventDate(item.timestamp)}
+
+          {!isEvent && <span className="timeline-photo-kind">Photo</span>}
+
+          {isEvent && item.hasTime && (
+            <span className="timeline-card-time">
+              {formatEventTime(item.timestamp)}
+            </span>
+          )}
+        </div>
+
+        {isEvent && item.source && (
+          <div className="timeline-card-source">
+            {item.source}
+          </div>
+        )}
+
+        {isEvent && (
+          <VisibilityBadge
+            visible={item.visible}
+            note={item.visibilityNote}
+          />
+        )}
+      </div>
     </div>
   );
 

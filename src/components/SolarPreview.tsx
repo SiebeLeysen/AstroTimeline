@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import * as Astronomy from "astronomy-engine";
 
 import { CatalogObject } from "../services/planner/plannerService";
@@ -32,75 +32,111 @@ function moonLitPath(phaseAngle: number) {
 const WIKI_TITLES: Record<string, string> = { Mercury: "Mercury_(planet)" };
 
 const imageCache = new Map<string, string[]>();
+const pendingImages = new Map<string, Promise<string[]>>();
 
 // Wikimedia only serves standard thumbnail widths, and never above the original size.
-async function wikiImages(name: string): Promise<string[]> {
+function wikiImages(name: string): Promise<string[]> {
   const cached = imageCache.get(name);
 
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
+  const pending = pendingImages.get(name);
+  if (pending) return pending;
 
-  try {
-    const title = WIKI_TITLES[name] ?? name;
-    const response = await fetch(
-      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`
-    );
+  const request = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const title = WIKI_TITLES[name] ?? name;
+      const response = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+        { signal: controller.signal },
+      );
 
-    if (!response.ok) throw new Error(String(response.status));
+      if (!response.ok) throw new Error(String(response.status));
 
-    const json = await response.json();
-    const source: string | undefined = json.thumbnail?.source;
+      const json = await response.json();
+      const source: string | undefined = json.thumbnail?.source;
 
-    const urls = source ? [source.replace(/\/\d+px-/, "/500px-"), source] : [];
+      const urls = source ? [...new Set([source.replace(/\/\d+px-/, "/500px-"), source])] : [];
 
-    imageCache.set(name, urls);
+      imageCache.set(name, urls);
 
-    return urls;
-  } catch (e) {
-    console.error("Planet image lookup failed:", e);
+      return urls;
+    } catch (error) {
+      console.error("Planet image lookup failed:", error);
 
-    return [];
-  }
+      return [];
+    } finally {
+      clearTimeout(timeout);
+    }
+  })();
+  pendingImages.set(name, request);
+  void request.then(() => {
+    if (pendingImages.get(name) === request) pendingImages.delete(name);
+  });
+  return request;
 }
 
-export function SolarPreview({ object }: { object: CatalogObject }) {
+export function SolarPreview({ object, compact = false }: { object: CatalogObject; compact?: boolean }) {
   const [urls, setUrls] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     setUrls([]);
     setIndex(0);
+    setLoadedUrl(null);
 
     wikiImages(object.name).then((found) => {
-      if (!cancelled) setUrls(found);
+      if (!cancelled) {
+        setUrls(compact && found.length > 0
+          ? [...new Set([found[0].replace(/\/\d+px-/, "/160px-"), ...found.slice(1)])]
+          : found);
+      }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [object.name]);
+  }, [object.name, compact]);
 
   const url = urls[index];
 
-  if (!url) return <SolarIllustration object={object} />;
+  if (!url) return <SolarIllustration object={object} compact={compact} />;
+  const ready = loadedUrl === url;
 
   return (
     <div>
-      <div className="sheet-preview solar-photo">
-        <img src={url} alt={object.name} onError={() => setIndex((i) => i + 1)} />
+      <div className="solar-preview-swap">
+        {!ready && <SolarIllustration object={object} compact />}
+        <div className={`sheet-preview solar-photo ${ready ? "" : "solar-photo-pending"}`} aria-hidden={!ready}>
+          <img
+            src={url}
+            alt={object.name}
+            loading={compact ? "lazy" : "eager"}
+            decoding="async"
+            onLoad={() => setLoadedUrl(url)}
+            onError={() => {
+              console.error("Could not load planet reference photo:", object.name, url);
+              setIndex((i) => i + 1);
+            }}
+          />
+        </div>
       </div>
 
-      <p className="muted sheet-caption">
-        Reference photo from Wikipedia (NASA and other agencies).
-        {object.name === "Moon" &&
+      {!compact && <p className="muted sheet-caption">
+        {ready ? "Reference photo from Wikipedia (NASA and other agencies)." : "Illustration, not a photograph."}
+        {ready && object.name === "Moon" &&
           ` Tonight it is ${Math.round(Astronomy.Illumination(Astronomy.Body.Moon, new Date()).phase_fraction * 100)}% lit.`}
-      </p>
+      </p>}
     </div>
   );
 }
 
-function SolarIllustration({ object }: { object: CatalogObject }) {
+function SolarIllustration({ object, compact }: { object: CatalogObject; compact: boolean }) {
+  const id = useId();
   const name = object.name;
   const isMoon = name === "Moon";
   const [light, dark] = COLORS[name] ?? ["#ccc", "#555"];
@@ -114,24 +150,24 @@ function SolarIllustration({ object }: { object: CatalogObject }) {
   return (
     <div>
       <div className="sheet-preview solar-preview">
-        <svg viewBox="0 0 220 220" role="img" aria-label={name}>
+        <svg viewBox="0 0 220 220" width="100%" height="100%" role="img" aria-label={`${name} illustration`}>
           <defs>
-            <radialGradient id="body-grad" cx="35%" cy="35%" r="75%">
+            <radialGradient id={`${id}-body-grad`} cx="35%" cy="35%" r="75%">
               <stop offset="0%" stopColor={light} />
               <stop offset="100%" stopColor={dark} />
             </radialGradient>
 
-            <radialGradient id="sun-glow">
+            <radialGradient id={`${id}-sun-glow`}>
               <stop offset="55%" stopColor="#fbbf24" stopOpacity="0.5" />
               <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
             </radialGradient>
 
-            <clipPath id="body-clip">
+            <clipPath id={`${id}-body-clip`}>
               <circle cx={C} cy={C} r={R} />
             </clipPath>
           </defs>
 
-          {name === "Sun" && <circle cx={C} cy={C} r={R + 36} fill="url(#sun-glow)" />}
+          {name === "Sun" && <circle cx={C} cy={C} r={R + 36} fill={`url(#${id}-sun-glow)`} />}
 
           {name === "Saturn" && (
             <ellipse
@@ -154,7 +190,7 @@ function SolarIllustration({ object }: { object: CatalogObject }) {
               <g transform={waxing ? undefined : `translate(${C * 2} 0) scale(-1 1)`}>
                 <path d={moonLitPath(phase)} fill="#e5e7eb" />
 
-                <g clipPath="url(#body-clip)" opacity="0.18">
+                <g clipPath={`url(#${id}-body-clip)`} opacity="0.18">
                   <circle cx={C - 22} cy={C - 18} r="12" fill="#6b7280" />
                   <circle cx={C + 24} cy={C + 8} r="16" fill="#6b7280" />
                   <circle cx={C - 8} cy={C + 34} r="9" fill="#6b7280" />
@@ -163,10 +199,10 @@ function SolarIllustration({ object }: { object: CatalogObject }) {
             </>
           ) : (
             <>
-              <circle cx={C} cy={C} r={R} fill="url(#body-grad)" />
+              <circle cx={C} cy={C} r={R} fill={`url(#${id}-body-grad)`} />
 
               {BANDS.has(name) && (
-                <g clipPath="url(#body-clip)" opacity="0.35">
+                <g clipPath={`url(#${id}-body-clip)`} opacity="0.35">
                   {[-45, -25, -5, 15, 38].map((y, i) => (
                     <rect key={y} x={C - R} y={C + y} width={R * 2} height={i % 2 ? 7 : 11} fill={dark} />
                   ))}
@@ -188,10 +224,10 @@ function SolarIllustration({ object }: { object: CatalogObject }) {
         </svg>
       </div>
 
-      <p className="muted sheet-caption">
+      {!compact && <p className="muted sheet-caption">
         Illustration, not a photograph. Apparent size tonight is {size}
         {isMoon && `, ${Math.round(Astronomy.Illumination(Astronomy.Body.Moon, new Date()).phase_fraction * 100)}% lit`}.
-      </p>
+      </p>}
     </div>
   );
 }

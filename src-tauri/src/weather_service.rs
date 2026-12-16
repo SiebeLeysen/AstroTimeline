@@ -12,6 +12,7 @@ pub struct WeatherHour {
     pub cloud_high: Option<f64>,
     pub humidity: Option<f64>,
     pub wind_speed: Option<f64>,
+    pub weather_code: Option<f64>,
     pub temperature: Option<f64>,
     pub dew_point: Option<f64>,
     pub visibility: Option<f64>,
@@ -46,7 +47,7 @@ pub async fn fetch_weather(latitude: f64, longitude: f64) -> Result<WeatherForec
             ("longitude", longitude.to_string()),
             (
                 "hourly",
-                "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,wind_speed_10m,temperature_2m,dew_point_2m,visibility,precipitation_probability"
+                "cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,wind_speed_10m,temperature_2m,dew_point_2m,visibility,precipitation_probability,weather_code"
                     .to_string(),
             ),
             ("timezone", "auto".to_string()),
@@ -80,6 +81,7 @@ pub async fn fetch_weather(latitude: f64, longitude: f64) -> Result<WeatherForec
     let cloud_high = series(hourly, "cloud_cover_high");
     let humidity = series(hourly, "relative_humidity_2m");
     let wind_speed = series(hourly, "wind_speed_10m");
+    let weather_code = series(hourly, "weather_code");
     let temperature = series(hourly, "temperature_2m");
     let dew_point = series(hourly, "dew_point_2m");
     let visibility = series(hourly, "visibility");
@@ -98,6 +100,7 @@ pub async fn fetch_weather(latitude: f64, longitude: f64) -> Result<WeatherForec
             cloud_high: at(&cloud_high, i),
             humidity: at(&humidity, i),
             wind_speed: at(&wind_speed, i),
+            weather_code: at(&weather_code, i),
             temperature: at(&temperature, i),
             dew_point: at(&dew_point, i),
             visibility: at(&visibility, i),

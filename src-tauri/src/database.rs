@@ -144,6 +144,13 @@ pub fn initialize_database() -> Result<()> {
         [],
     )?;
 
+    add_column_if_missing(
+        &conn,
+        "catalog_objects",
+        "designations",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+
     conn.execute(
         "
     CREATE TABLE IF NOT EXISTS custom_events (
@@ -205,6 +212,40 @@ pub fn initialize_database() -> Result<()> {
     add_column_if_missing(&conn, "targets", "goal_hours", "REAL")?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_catalog_rows_gain_empty_designations_without_losing_data() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE catalog_objects (name TEXT PRIMARY KEY, common_name TEXT NOT NULL);
+             INSERT INTO catalog_objects VALUES ('M42', 'Orion Nebula');",
+        )
+        .unwrap();
+
+        for _ in 0..2 {
+            add_column_if_missing(
+                &conn,
+                "catalog_objects",
+                "designations",
+                "TEXT NOT NULL DEFAULT '[]'",
+            )
+            .unwrap();
+        }
+
+        let row: (String, String, String) = conn
+            .query_row(
+                "SELECT name, common_name, designations FROM catalog_objects",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("M42".into(), "Orion Nebula".into(), "[]".into()));
+    }
 }
 
 // Sensor sizes are the 1/2.8" and 1/1.2" sensors at 2.9 um pixels, using the telephoto camera.

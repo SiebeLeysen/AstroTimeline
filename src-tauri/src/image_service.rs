@@ -3,6 +3,8 @@
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use base64::{engine::general_purpose, Engine};
 
@@ -10,6 +12,21 @@ use crate::database::database_path;
 
 // Resized copies are cached on disk, keyed by path, size, modification time and length.
 fn thumbnail(path: &str, size: u32) -> Result<String, String> {
+    let dir = database_path()
+        .parent()
+        .map(|p| p.join("thumbnails"))
+        .ok_or("No data directory")?;
+
+    thumbnail_in_dir(path, size, &dir)
+}
+
+fn thumbnail_file(dir: &Path, path: &str, size: u32, modified: u64, length: u64) -> PathBuf {
+    let mut hasher = DefaultHasher::new();
+    (path, size, modified, length).hash(&mut hasher);
+    dir.join(format!("{:016x}.jpg", hasher.finish()))
+}
+
+fn thumbnail_in_dir(path: &str, size: u32, dir: &Path) -> Result<String, String> {
     let meta = fs::metadata(path).map_err(|e| e.to_string())?;
 
     let modified = meta
@@ -19,20 +36,27 @@ fn thumbnail(path: &str, size: u32) -> Result<String, String> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    let mut hasher = DefaultHasher::new();
-    (path, size, modified, meta.len()).hash(&mut hasher);
-
-    let dir = database_path()
-        .parent()
-        .map(|p| p.join("thumbnails"))
-        .ok_or("No data directory")?;
-
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-    let file = dir.join(format!("{:016x}.jpg", hasher.finish()));
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let file = thumbnail_file(dir, path, size, modified, meta.len());
 
     if !file.exists() {
-        let img = image::open(path).map_err(|e| e.to_string())?;
+        let mut cached = None;
+        for larger in [480, 800, 1000].into_iter().filter(|larger| *larger > size) {
+            let candidate = thumbnail_file(dir, path, larger, modified, meta.len());
+            if candidate.exists() {
+                match image::open(&candidate) {
+                    Ok(image) => {
+                        cached = Some(image);
+                        break;
+                    }
+                    Err(error) => eprintln!("Could not reuse cached thumbnail {}: {error}", candidate.display()),
+                }
+            }
+        }
+        let img = match cached {
+            Some(image) => image,
+            None => image::open(path).map_err(|e| e.to_string())?,
+        };
 
         img.thumbnail(size, size)
             .to_rgb8()
@@ -48,6 +72,32 @@ fn thumbnail(path: &str, size: u32) -> Result<String, String> {
 #[tauri::command]
 pub async fn load_thumbnail(path: String, size: u32) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || thumbnail(&path, size))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn export_image(path: &str, size: u32) -> Result<String, String> {
+    if !(1..=4096).contains(&size) {
+        return Err("Export image size must be between 1 and 4096 pixels".into());
+    }
+
+    let img = image::open(path).map_err(|e| format!("Cannot open {path}: {e}"))?;
+    let mut bytes = Cursor::new(Vec::new());
+    let img = if img.width() > size || img.height() > size {
+        img.resize(size, size, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
+
+    img.write_to(&mut bytes, image::ImageFormat::Png)
+        .map_err(|e| format!("Cannot encode {path}: {e}"))?;
+
+    Ok(general_purpose::STANDARD.encode(bytes.into_inner()))
+}
+
+#[tauri::command]
+pub async fn load_export_image(path: String, size: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || export_image(&path, size))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -71,4 +121,90 @@ pub fn load_image(path: String) -> Result<String, String> {
         general_purpose::STANDARD
             .encode(bytes)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smaller_thumbnails_reuse_larger_cached_images() {
+        let dir = std::env::temp_dir().join(format!("astrotimeline-thumbnails-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("source.tiff");
+        fs::write(&original, b"not an image").unwrap();
+        let meta = fs::metadata(&original).unwrap();
+        let modified = meta.modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let path = original.to_str().unwrap();
+        let larger = thumbnail_file(&dir, path, 480, modified, meta.len());
+        let smaller = thumbnail_file(&dir, path, 192, modified, meta.len());
+        image::RgbImage::from_pixel(120, 240, image::Rgb([30, 120, 220])).save(&larger).unwrap();
+
+        let result = thumbnail_in_dir(path, 192, &dir).unwrap();
+        let image = image::load_from_memory(&general_purpose::STANDARD.decode(result).unwrap()).unwrap();
+        assert_eq!((image.width(), image.height()), (96, 192));
+
+        fs::remove_file(smaller).unwrap();
+        fs::remove_file(larger).unwrap();
+        fs::remove_file(original).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_corrupt_cached_thumbnail_falls_back_to_the_original() {
+        let dir = std::env::temp_dir().join(format!("astrotimeline-thumbnails-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("source.tiff");
+        image::RgbImage::from_pixel(80, 160, image::Rgb([30, 120, 220])).save(&original).unwrap();
+        let meta = fs::metadata(&original).unwrap();
+        let modified = meta.modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let path = original.to_str().unwrap();
+        let larger = thumbnail_file(&dir, path, 480, modified, meta.len());
+        let smaller = thumbnail_file(&dir, path, 192, modified, meta.len());
+        fs::write(&larger, b"corrupt").unwrap();
+
+        let result = thumbnail_in_dir(path, 192, &dir).unwrap();
+        let image = image::load_from_memory(&general_purpose::STANDARD.decode(result).unwrap()).unwrap();
+        assert_eq!((image.width(), image.height()), (96, 192));
+
+        fs::remove_file(smaller).unwrap();
+        fs::remove_file(larger).unwrap();
+        fs::remove_file(original).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn export_decodes_tiff_and_preserves_aspect_ratio() {
+        let path = std::env::temp_dir().join(format!(
+            "astrotimeline-export-{}-{}.tiff",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        image::RgbImage::from_pixel(120, 60, image::Rgb([12, 34, 56]))
+            .save(&path)
+            .unwrap();
+        let result = export_image(path.to_str().unwrap(), 80);
+        let full_size = export_image(path.to_str().unwrap(), 800);
+        fs::remove_file(&path).unwrap();
+        let bytes = general_purpose::STANDARD.decode(result.unwrap()).unwrap();
+        let img = image::load_from_memory(&bytes).unwrap();
+
+        assert_eq!((img.width(), img.height()), (80, 40));
+        assert_eq!(img.to_rgb8().get_pixel(0, 0).0, [12, 34, 56]);
+        assert_eq!(image::guess_format(&bytes).unwrap(), image::ImageFormat::Png);
+
+        let bytes = general_purpose::STANDARD.decode(full_size.unwrap()).unwrap();
+        let img = image::load_from_memory(&bytes).unwrap();
+        assert_eq!((img.width(), img.height()), (120, 60));
+    }
+
+    #[test]
+    fn export_rejects_invalid_sizes_and_missing_files() {
+        assert!(export_image("", 0).unwrap_err().contains("size"));
+        assert!(export_image("", 4097).unwrap_err().contains("size"));
+        assert!(export_image("", 800).unwrap_err().contains("Cannot open"));
+    }
 }

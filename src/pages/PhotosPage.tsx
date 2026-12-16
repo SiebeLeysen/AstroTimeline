@@ -23,8 +23,11 @@ import { LibraryBanners } from "../components/photos/LibraryBanners";
 import { BulkChanges, BulkEditModal } from "../components/photos/BulkEditModal";
 import { RemoveModal } from "../components/photos/RemoveModal";
 import { PhotoTile, Tile } from "../components/photos/PhotoTile";
+import { groupPhotoTilesByTarget, photoTiles } from "../components/photos/gallery";
 import { STAGE_LABELS } from "../components/photos/stages";
 import { usePersisted } from "../hooks/usePersisted";
+import { useCatalogNames } from "../hooks/useCatalogNames";
+import { catalogDesignationKey, targetDisplayName } from "../services/astronomy/catalogNames";
 import { getMissingPhotos, relinkPhotos } from "../services/maintenanceService";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getTargets, Target } from "../services/targetService";
@@ -57,6 +60,11 @@ function nearbyEvents(events: CelestialEvent[], captureDate: string) {
 export function PhotosPage() {
     const [photos, setPhotos] = useState<Photo[]>([]);
     const [loading, setLoading] = useState(false);
+    const [dataLoading, setDataLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [previewPending, setPreviewPending] = useState<Set<string>>(new Set());
+    const mounted = useRef(true);
+    const photoRequest = useRef(0);
 
     const [images, setImages] = useState<
         Record<string, string>
@@ -137,6 +145,10 @@ export function PhotosPage() {
     const [filterEquipment, setFilterEquipment] = usePersisted("photoEquipment", "");
     const [filterYear, setFilterYear] = usePersisted("photoYear", "");
     const [sort, setSort] = usePersisted("photoSort", "newest");
+    const [groupByTarget, setGroupByTarget] = usePersisted("photoGroupByTarget", true);
+    const { commonNames, loading: catalogLoading } = useCatalogNames(
+        photos.some((photo) => !!photo.target_name && catalogDesignationKey(photo.target_name) !== undefined),
+    );
 
     const facets = useMemo(() => {
         const uniq = (values: (string | undefined)[]) =>
@@ -166,7 +178,7 @@ export function PhotosPage() {
                     (!filterYear ||
                         (p.capture_date && String(new Date(p.capture_date).getFullYear()) === filterYear)) &&
                     (!q ||
-                        [p.target_name, p.notes, p.equipment, p.location_name]
+                        [p.target_name, targetDisplayName(p.target_name, commonNames), p.notes, p.equipment, p.location_name]
                             .filter(Boolean)
                             .join(" ")
                             .toLowerCase()
@@ -176,49 +188,27 @@ export function PhotosPage() {
                 sort === "oldest"
                     ? time(a) - time(b)
                     : sort === "target"
-                        ? (a.target_name ?? "").localeCompare(b.target_name ?? "")
+                        ? targetDisplayName(a.target_name, commonNames).localeCompare(targetDisplayName(b.target_name, commonNames))
                         : sort === "integration"
                             ? seconds(b) - seconds(a)
                             : time(b) - time(a)
             );
-    }, [photos, query, filterTarget, filterEquipment, filterYear, sort]);
+    }, [photos, query, filterTarget, filterEquipment, filterYear, sort, commonNames]);
 
     const filtering = !!(query || filterTarget || filterEquipment || filterYear);
 
     const [lightboxId, setLightboxId] = useState<string | null>(null);
 
     // Versions of one session (raw, processed) share a tile; the best version leads it.
-    const tiles = useMemo<Tile[]>(() => {
-        const rank = (p: Photo) =>
-            p.stage === "processed" ? 0 : p.stage === "stacked" ? 1 : p.stage === "raw" ? 2 : 3;
-
-        const byGroup = new Map<string, Photo[]>();
-        const order: { key: string; members: Photo[] }[] = [];
-
-        for (const p of visible) {
-            if (p.group_id) {
-                let members = byGroup.get(p.group_id);
-
-                if (!members) {
-                    members = [];
-                    byGroup.set(p.group_id, members);
-                    order.push({ key: p.group_id, members });
-                }
-
-                members.push(p);
-            } else {
-                order.push({ key: p.id, members: [p] });
-            }
-        }
-
-        return order.map(({ key, members }) => ({
-            key,
-            members: [...members].sort((a, b) => rank(a) - rank(b)),
-            lead: [...members].sort((a, b) => rank(a) - rank(b))[0],
-        }));
-    }, [visible]);
-
-    const lightboxPhotos = useMemo(() => tiles.flatMap((t) => t.members), [tiles]);
+    const tiles = useMemo(() => photoTiles(visible), [visible]);
+    const photoGroups = useMemo(
+        () => groupPhotoTilesByTarget(tiles, commonNames),
+        [tiles, commonNames],
+    );
+    const lightboxPhotos = useMemo(
+        () => (groupByTarget ? photoGroups.flatMap((group) => group.tiles) : tiles).flatMap((tile) => tile.members),
+        [tiles, photoGroups, groupByTarget],
+    );
     const lightboxIndex = lightboxPhotos.findIndex((p) => p.id === lightboxId);
 
     const [selectMode, setSelectMode] = useState(false);
@@ -295,32 +285,69 @@ export function PhotosPage() {
     }
 
     async function loadPhotos() {
-        const data = await getPhotos();
+        const request = ++photoRequest.current;
+        setDataLoading(true);
+        setLoadError(null);
 
-        setPhotos(data);
+        try {
+            const data = await getPhotos();
 
-        getMissingPhotos()
-            .then((list) => setMissing(new Set(list.map((m) => m.id))))
-            .catch(() => {});
+            if (!mounted.current || request !== photoRequest.current) return;
+            setPhotos(data);
 
-        findDuplicatePhotos().then(setDuplicates).catch(() => {});
+            getMissingPhotos()
+                .then((list) => {
+                    if (mounted.current && request === photoRequest.current) {
+                        setMissing(new Set(list.map((photo) => photo.id)));
+                    }
+                })
+                .catch((error) => console.error("Could not check missing photos:", error));
 
-        if (
-            selectedPhoto &&
-            !data.find(
-                (p) => p.id === selectedPhoto.id
-            )
-        ) {
-            setSelectedPhoto(null);
+            findDuplicatePhotos()
+                .then((duplicates) => {
+                    if (mounted.current && request === photoRequest.current) setDuplicates(duplicates);
+                })
+                .catch((error) => console.error("Could not check duplicate photos:", error));
+
+            if (selectedPhoto && !data.some((photo) => photo.id === selectedPhoto.id)) {
+                setSelectedPhoto(null);
+            }
+        } catch (error) {
+            console.error("Could not load library photos:", error);
+            if (!mounted.current || request !== photoRequest.current) return;
+            setLoadError(String(error));
+            throw error;
+        } finally {
+            if (mounted.current && request === photoRequest.current) setDataLoading(false);
         }
-
-        // Thumbnails arrive one by one, so the grid shows up straight away.
-        await loadThumbnails(
-            data.filter((p) => !images[p.id]),
-            (id, image) =>
-                setImages((current) => ({ ...current, [id]: image }))
-        );
     }
+
+    useEffect(() => {
+        let cancelled = false;
+        const pending = photos.filter((photo) => !images[photo.id]);
+        setPreviewPending(new Set(pending.map((photo) => photo.id)));
+
+        // The gallery and target names are usable before previews finish.
+        loadThumbnails(
+            pending,
+            (id, image) => {
+                if (cancelled) return;
+                setImages((current) => ({ ...current, [id]: image }));
+                setPreviewPending((current) => {
+                    const next = new Set(current);
+                    next.delete(id);
+                    return next;
+                });
+            },
+            () => cancelled,
+        )
+            .catch((error) => console.error("Could not load library previews:", error))
+            .finally(() => {
+                if (!cancelled) setPreviewPending(new Set());
+            });
+
+        return () => { cancelled = true; };
+    }, [photos]);
 
     async function identify(list: Photo[]) {
         let solved = 0;
@@ -565,10 +592,24 @@ export function PhotosPage() {
     }
 
     useEffect(() => {
-        loadPhotos();
-        getTargets().then(setTargets);
-        getPhotoEventTags().then(setEventTags);
-        loadEvents(false, true).then((r) => setAllEvents(r.events));
+        let active = true;
+        mounted.current = true;
+        loadPhotos().catch((error) => notify(String(error), "error"));
+        getTargets().then((targets) => {
+            if (active) setTargets(targets);
+        }).catch((error) => console.error("Could not load library targets:", error));
+        getPhotoEventTags().then((tags) => {
+            if (active) setEventTags(tags);
+        }).catch((error) => console.error("Could not load photo event tags:", error));
+        loadEvents(false, true).then((result) => {
+            if (active) setAllEvents(result.events);
+        }).catch((error) => console.error("Could not load library events:", error));
+
+        return () => {
+            active = false;
+            mounted.current = false;
+            photoRequest.current++;
+        };
     }, []);
 
     useEffect(() => {
@@ -603,11 +644,39 @@ export function PhotosPage() {
         setEquipment(selectedPhoto.equipment ?? "");
     }, [selectedPhoto]);
 
+    function renderTile(tile: Tile) {
+        return (
+            <PhotoTile
+                key={tile.key}
+                tile={tile}
+                image={images[tile.lead.id]}
+                imageLoading={previewPending.has(tile.lead.id)}
+                targetLabel={targetDisplayName(tile.lead.target_name, commonNames)}
+                selected={tile.members.some((photo) => photo.id === selectedPhoto?.id)}
+                checked={tile.members.every((photo) => checked.has(photo.id))}
+                selectMode={selectMode}
+                missing={missing.has(tile.lead.id)}
+                onClick={() =>
+                    selectMode
+                        ? toggleTile(tile)
+                        : setSelectedPhoto(tile.members.find((photo) => photo.id === selectedPhoto?.id) ?? tile.lead)
+                }
+                onOpen={() => setLightboxId(tile.lead.id)}
+                onRemove={() =>
+                    tile.members.length > 1
+                        ? setBulkIds(tile.members.map((photo) => photo.id))
+                        : setPhotoToDelete(tile.lead)
+                }
+            />
+        );
+    }
+
     return (
         <div className="photos-page">
             {lightboxIndex >= 0 && (
                 <Lightbox
                     photos={lightboxPhotos}
+                    targetNames={commonNames}
                     index={lightboxIndex}
                     onIndex={(i) => {
                         setLightboxId(lightboxPhotos[i].id);
@@ -631,7 +700,10 @@ export function PhotosPage() {
             )}
 
             <header className="header header-compact photos-header">
-                <h1>Photos</h1>
+                <div>
+                    <h1>Photos</h1>
+                    <p className="photo-gallery-intro">Your night sky, organised by target.</p>
+                </div>
 
                 <div className="header-actions">
                     <button
@@ -676,10 +748,33 @@ export function PhotosPage() {
                 sort={sort}
                 onSort={setSort}
                 facets={facets}
+                targetNames={commonNames}
                 countText={`${filtering ? `${visible.length} of ${photos.length}` : photos.length} photos`}
                 selectMode={selectMode}
                 onToggleSelect={() => (selectMode ? exitSelect() : setSelectMode(true))}
             />
+
+            <div className="photo-gallery-toolbar">
+                <span className="muted">{photoGroups.length} group{photoGroups.length === 1 ? "" : "s"} / {tiles.length} capture{tiles.length === 1 ? "" : "s"}</span>
+                <div className="photo-gallery-view" aria-label="Photo gallery view">
+                    <button className="close-button" aria-pressed={groupByTarget} onClick={() => setGroupByTarget(true)}>By target</button>
+                    <button className="close-button" aria-pressed={!groupByTarget} onClick={() => setGroupByTarget(false)}>All photos</button>
+                </div>
+                <span className="photo-gallery-status" role="status" aria-live="polite">
+                    {dataLoading ? "Loading photos..." : previewPending.size > 0
+                        ? `Loading previews (${previewPending.size} remaining)...`
+                        : catalogLoading ? "Loading target names..." : ""}
+                </span>
+            </div>
+
+            {loadError && (
+                <div className="missing-banner" role="alert">
+                    <span>Could not load photos: {loadError}</span>
+                    <button className="close-button" onClick={() => {
+                        loadPhotos().catch((error) => notify(String(error), "error"));
+                    }}>Retry</button>
+                </div>
+            )}
 
             {selectMode && (
                 <SelectionBar
@@ -697,8 +792,18 @@ export function PhotosPage() {
             <div className={`photos-layout ${selectedPhoto ? "" : "photos-layout-full"}`}>
                 {/* PHOTO GRID */}
 
-                <div className="photo-library">
-                    {photos.length === 0 && (
+                <div className="photo-library photo-library-gallery" aria-busy={dataLoading || previewPending.size > 0}>
+                    {dataLoading && photos.length === 0 && (
+                        <div className="photo-target-grid photo-gallery-skeleton" aria-hidden="true">
+                            {[0, 1, 2, 3].map((index) => (
+                                <div className="photo-library-card" key={index}>
+                                    <div className="photo-placeholder photo-library-preview loading-shimmer" />
+                                    <div className="photo-gallery-skeleton-caption loading-shimmer" />
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {!dataLoading && !loadError && photos.length === 0 && (
                         <div className="empty-library">
                             <h2>No photos yet</h2>
 
@@ -717,30 +822,27 @@ export function PhotosPage() {
                         </div>
                     )}
 
-                    {tiles.map((tile) => (
-                        <PhotoTile
-                            key={tile.key}
-                            tile={tile}
-                            image={images[tile.lead.id]}
-                            selected={tile.members.some((m) => m.id === selectedPhoto?.id)}
-                            checked={tile.members.every((m) => checked.has(m.id))}
-                            selectMode={selectMode}
-                            missing={missing.has(tile.lead.id)}
-                            onClick={() =>
-                                selectMode
-                                    ? toggleTile(tile)
-                                    : setSelectedPhoto(
-                                        tile.members.find((m) => m.id === selectedPhoto?.id) ?? tile.lead
-                                    )
-                            }
-                            onOpen={() => setLightboxId(tile.lead.id)}
-                            onRemove={() =>
-                                tile.members.length > 1
-                                    ? setBulkIds(tile.members.map((m) => m.id))
-                                    : setPhotoToDelete(tile.lead)
-                            }
-                        />
-                    ))}
+                    {groupByTarget ? photoGroups.map((group) => (
+                        <section className="photo-target-section" key={group.key} aria-label={group.name}>
+                            <header className="photo-target-header">
+                                <div className="photo-target-cover">
+                                    {images[group.tiles[0].lead.id] && (
+                                        <img src={images[group.tiles[0].lead.id]} alt="" aria-hidden="true" />
+                                    )}
+                                </div>
+                                <div className="photo-target-heading">
+                                    <h2>{group.name}</h2>
+                                    {group.designations.length > 0 && <p>{group.designations.join(" / ")}</p>}
+                                </div>
+                                <div className="photo-target-stats">
+                                    <span>{group.photoCount} photo{group.photoCount === 1 ? "" : "s"}</span>
+                                    <span>{group.tiles.length} capture{group.tiles.length === 1 ? "" : "s"}</span>
+                                    {group.totalSeconds > 0 && <strong>{formatDuration(group.totalSeconds)} integration</strong>}
+                                </div>
+                            </header>
+                            <div className="photo-target-grid">{group.tiles.map(renderTile)}</div>
+                        </section>
+                    )) : <div className="photo-target-grid">{tiles.map(renderTile)}</div>}
                 </div>
 
                 {/* METADATA PANEL */}
@@ -761,6 +863,10 @@ export function PhotosPage() {
                                 </button>
                             </div>
 
+                            <h3 className="photo-editor-target">{targetDisplayName(selectedPhoto.target_name, commonNames)}</h3>
+                            {selectedPhoto.target_name && selectedPhoto.target_name !== targetDisplayName(selectedPhoto.target_name, commonNames) && (
+                                <p className="photo-catalogue-name">{selectedPhoto.target_name}</p>
+                            )}
 
                             {images[selectedPhoto.id] && (
                                 <div className="editor-preview">
@@ -771,7 +877,7 @@ export function PhotosPage() {
                                             setLightboxId(selectedPhoto.id)
                                         }
                                         src={images[selectedPhoto.id]}
-                                        alt={selectedPhoto.target_name ?? "Astrophotography"}
+                                        alt={targetDisplayName(selectedPhoto.target_name, commonNames)}
                                     />
                                 </div>
                             )}
@@ -854,6 +960,7 @@ export function PhotosPage() {
 
                             <TargetPicker
                                 targets={targets}
+                                targetNames={commonNames}
                                 value={targetId}
                                 onChange={setTargetId}
                                 onCreated={(t) =>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import "./App.css";
 
 import Starfield from "./components/Starfield";
+import { AppearanceProvider, ThemeControls } from "./components/AppearanceProvider";
 import { Toaster } from "./components/toast";
 import { Destination, SearchPalette } from "./components/SearchPalette";
 import { setPersisted } from "./hooks/usePersisted";
@@ -31,7 +32,7 @@ type Page =
   | "equipment"
   | "settings";
 
-function App() {
+function AppContent() {
   const features = useFeatures();
   const [activePage, setActivePage] =
     useState<Page>("timeline");
@@ -118,10 +119,6 @@ function App() {
           </div>
 
           <nav>
-            <button className="nav-item nav-search" onClick={() => setSearchOpen(true)}>
-              Search
-              <kbd>{"\u2318K"}</kbd>
-            </button>
             <button
               className={`nav-item ${activePage === "timeline"
                   ? "active"
@@ -195,6 +192,9 @@ function App() {
               Settings
             </button>
           </nav>
+          <div className="sidebar-atmosphere">
+            <ThemeControls />
+          </div>
         </aside>
 
         {/* PAGE CONTENT */}
@@ -206,9 +206,9 @@ function App() {
               version={timelineVersion}
               onToggleFavorite={toggleSelectedFavorite}
               onDeleteEvent={deleteSelectedEvent}
-              onOpenImage={() =>
-                selectedItem?.filePath &&
-                openImageWindow(selectedItem.filePath, selectedItem.title)
+              onOpenImage={(item) =>
+                item.filePath &&
+                openImageWindow(item.filePath, item.title)
               }
             />
           )}
@@ -236,6 +236,10 @@ function App() {
       </div>
     </>
   );
+}
+
+function App() {
+  return <AppearanceProvider><AppContent /></AppearanceProvider>;
 }
 
 export default App;

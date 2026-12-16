@@ -4,6 +4,7 @@ import { solarSystemObjects } from "./solarSystem";
 export interface CatalogObject {
   name: string;
   common_name: string;
+  designations: string[];
   kind: string;
   constellation: string;
   ra_hours: number;
@@ -22,6 +23,7 @@ export interface WeatherHour {
   cloud_high: number | null;
   humidity: number | null;
   wind_speed: number | null;
+  weather_code: number | null;
   temperature: number | null;
   dew_point: number | null;
   visibility: number | null;
@@ -45,8 +47,29 @@ export interface Setup {
 
 export type SetupInput = Omit<Setup, "id">;
 
+let pendingDeepSkyCatalog: Promise<CatalogObject[]> | null = null;
+let pendingCatalogRefresh: Promise<CatalogObject[]> | null = null;
+
+export function getDeepSkyCatalog() {
+  if (!pendingDeepSkyCatalog) {
+    pendingDeepSkyCatalog = invoke<CatalogObject[]>("get_catalog")
+      .finally(() => { pendingDeepSkyCatalog = null; });
+  }
+
+  return pendingDeepSkyCatalog;
+}
+
+export function refreshDeepSkyCatalog() {
+  if (!pendingCatalogRefresh) {
+    pendingCatalogRefresh = invoke<CatalogObject[]>("refresh_catalog")
+      .finally(() => { pendingCatalogRefresh = null; });
+  }
+
+  return pendingCatalogRefresh;
+}
+
 export async function getCatalog() {
-  const deepSky = await invoke<CatalogObject[]>("get_catalog");
+  const deepSky = await getDeepSkyCatalog();
 
   return [...deepSky, ...solarSystemObjects()];
 }

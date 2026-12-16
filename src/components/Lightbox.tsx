@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { loadImage } from "../services/imageService";
 import { formatDuration } from "../utils/format";
 import { Photo } from "../types/photo";
+import { targetDisplayName } from "../services/astronomy/catalogNames";
 
 const fullCache = new Map<string, Promise<string>>();
 
@@ -27,6 +28,7 @@ function fullImage(path: string) {
 
 interface Props {
   photos: Photo[];
+  targetNames: ReadonlyMap<string, string>;
   index: number;
   onIndex: (index: number) => void;
   onClose: () => void;
@@ -34,8 +36,9 @@ interface Props {
 
 const STEP = 1.25;
 
-export function Lightbox({ photos, index, onIndex, onClose }: Props) {
+export function Lightbox({ photos, targetNames, index, onIndex, onClose }: Props) {
   const photo = photos[index];
+  const targetName = targetDisplayName(photo.target_name, targetNames);
 
   const [src, setSrc] = useState<string | null>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -118,7 +121,8 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
   const seconds = (photo.exposure_seconds ?? 0) * (photo.exposure_count ?? 1);
 
   const rows: [string, string | undefined][] = [
-    ["Target", photo.target_name],
+    ["Target", targetName],
+    ["Catalogue", photo.target_name && photo.target_name !== targetName ? photo.target_name : undefined],
     ["Date", photo.capture_date ? new Date(photo.capture_date).toLocaleString() : undefined],
     [
       "Exposure",
@@ -145,7 +149,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
     <div className="lightbox" onClick={onClose}>
       <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
         <div>
-          <strong>{photo.target_name?.trim() || "Untitled target"}</strong>
+          <strong>{targetName}</strong>
 
           <span className="muted">
             {` ${index + 1} of ${photos.length}`}
@@ -239,7 +243,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: Props) {
           {shown && !(compare && other && otherSrc) && (
             <img
               src={shown}
-              alt={photo.target_name ?? "Photo"}
+              alt={targetName}
               className="pan-image"
               style={pan.imageStyle}
               onClick={(e) => e.stopPropagation()}
