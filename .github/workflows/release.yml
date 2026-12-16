@@ -45,3 +45,8 @@ jobs:
 
         with:
           releaseId: ${{ github.event.release.id }}
+          # Signed updater bundles plus latest.json, which the app's updater reads from
+          # releases/latest/download/latest.json. Enabled only here, so local and CI builds
+          # need no signing key.
+          includeUpdaterJson: true
+          args: --config src-tauri/tauri.release.conf.json
