@@ -5,9 +5,10 @@ import { loadThumbnail } from "./imageService";
 import { TimelineItem } from "../types/timeline";
 import { loadEvents } from "./astronomy/eventService";
 import { getPlannedSessions, isPlanDone } from "./sessionService";
+import { Crop, measureCrop } from "./autoCrop";
 
-// Decodes the thumbnail once so cards can pick a layout before they render.
-async function imageAspect(src: string): Promise<number | undefined> {
+// Decodes the thumbnail once so tiles know its shape and where the target sits before they render.
+async function inspectImage(src: string): Promise<{ aspect?: number; crop: Crop | null }> {
   try {
     const img = new Image();
 
@@ -15,14 +16,14 @@ async function imageAspect(src: string): Promise<number | undefined> {
     await img.decode();
 
     if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-      return img.naturalWidth / img.naturalHeight;
+      return { aspect: img.naturalWidth / img.naturalHeight, crop: measureCrop(img) };
     }
 
     console.error("Decoded timeline thumbnail has no dimensions.");
-    return undefined;
+    return { crop: null };
   } catch (error) {
     console.error("Could not decode timeline thumbnail dimensions:", error);
-    return undefined;
+    return { crop: null };
   }
 }
 
@@ -72,7 +73,7 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
         console.error("Could not load timeline thumbnail:", photo.file_path, error);
       }
 
-      const aspect = image ? await imageAspect(image) : undefined;
+      const { aspect, crop } = image ? await inspectImage(image) : { aspect: undefined, crop: null };
 
       const timestamp =
         photo.capture_date
@@ -99,7 +100,13 @@ export async function getTimelineItems(): Promise<TimelineItem[]> {
 
         image,
         imageAspect: aspect,
+        crop,
         filePath: photo.file_path,
+        stage: photo.stage ?? undefined,
+        integrationSeconds:
+          photo.exposure_seconds && photo.exposure_count
+            ? photo.exposure_seconds * photo.exposure_count
+            : undefined,
       };
     })
   );
