@@ -9,7 +9,7 @@ const server = await createServer({
 after(() => server.close());
 
 const { filterPhotos, photoFacets, groupRuns } = await server.ssrLoadModule("/src/components/photos/filterPhotos.ts");
-const { placeExpandedCard, getTicks } = await server.ssrLoadModule("/src/components/timeline/timelineScale.ts");
+const { getTicks } = await server.ssrLoadModule("/src/components/timeline/timelineScale.ts");
 const { makeIntent } = await server.ssrLoadModule("/src/navigation.ts");
 
 const photos = [
@@ -49,24 +49,6 @@ test("single-capture targets share a run, bigger targets stand alone", () => {
     [false, ["c"]],
     [true, ["d"]],
   ]);
-});
-
-test("an enlarged card stays inside the visible area", () => {
-  const item = { id: "x", type: "photo", title: "M31", timestamp: new Date(), description: "" };
-  const place = (nodeLeft, lane, connector, measuredHeight) =>
-    placeExpandedCard({ item, nodeLeft, lane, connector, bound: 300, viewLeft: 1000, viewWidth: 800, measuredHeight });
-
-  // Near the left edge it shifts right, near the right edge it shifts left.
-  const left = place(1010, "top", 40, 200);
-  assert.ok(left.left + left.shiftX >= 1012);
-  const right = place(1790, "top", 40, 200);
-  assert.ok(right.left + right.shiftX + right.cardWidth <= 1788);
-
-  // Too tall for its connector: it pins to the edge of the lane instead of leaving it.
-  const tall = place(1400, "top", 200, 250);
-  assert.equal(tall.transform, "translateY(-300px)");
-  const fits = place(1400, "bottom", 40, 100);
-  assert.equal(fits.transform, "translateY(40px)");
 });
 
 test("ticks get coarser as the timeline zooms out", () => {

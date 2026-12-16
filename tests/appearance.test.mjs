@@ -162,12 +162,13 @@ test("timeline keeps overview controls and its legend outside the scrolling canv
       selectedItem: null, onSelect() {}, onToggleFavorite() {}, onDeleteEvent() {}, onOpenImage() {},
     }),
   ));
-  for (const label of ["Overview", "First", "Today", "Latest"]) {
+  for (const label of ["Years", "Months", "Nights", "First", "Today", "Latest photo"]) {
     assert.ok(markup.includes(`>${label}</button>`));
   }
   assert.match(markup, /class="timeline-range"/);
   assert.ok(markup.includes('class="daylight-sky"'));
-  assert.match(markup, /step="any"/);
+  assert.match(markup, /class="overview-strip"/);
+  assert.ok(markup.indexOf('class="overview-strip"') < markup.indexOf('class="timeline-scroll"'));
   const footer = markup.indexOf('class="timeline-footer"');
   assert.ok(footer > markup.indexOf('class="timeline-canvas"'));
   assert.ok(markup.indexOf('class="timeline-legend"') > footer);

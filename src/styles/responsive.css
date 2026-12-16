@@ -9,18 +9,6 @@
     --card-w: 200px;
   }
 
-  .thumbnail {
-    height: 70px;
-  }
-
-  .timeline-photo-preview {
-    height: 90px;
-  }
-
-  .photo-card-portrait .timeline-photo-preview {
-    width: 80px;
-    height: min(142px, calc(80px / var(--photo-aspect, 0.5625)));
-  }
 }
 
 @media (max-height: 700px) {

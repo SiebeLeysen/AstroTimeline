@@ -322,22 +322,12 @@ html {
 .timeline-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--border); color: var(--muted); }
 .timeline-footer .timeline-legend { position: static; flex-direction: row; gap: 16px; font-size: var(--fs-2xs); letter-spacing: 0.08em; }
 .timeline-tick { top: 0; bottom: 0; height: auto; background: transparent; border-left: 1px dashed rgba(var(--accent-rgb), 0.1); }
-.timeline-tick::after { content: ""; position: absolute; top: 50%; height: 9px; width: 1px; background: var(--border); }
-.timeline-tick span { top: calc(50% + 18px); font-weight: 550; }
-.timeline-dot { width: 10px; height: 10px; }
-.timeline-node-photo .timeline-dot,
-.timeline-node-event .timeline-dot,
-.timeline-node-bundle .timeline-dot { box-shadow: 0 0 0 5px var(--wash); }
-.node-card,
-.bundle-card { box-shadow: var(--shadow); }
-.timeline-wrapper .node-card-compact { padding: 10px 12px; border-radius: 12px; border-left-width: 3px; }
-.timeline-wrapper .node-card-compact .timeline-card-date { margin: 0 0 6px; font-size: var(--fs-2xs); color: var(--muted); }
-.timeline-wrapper .node-card-compact .timeline-card-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--fs-sm); line-height: 1.35; }
-.node-card.photo-card { background: linear-gradient(145deg, rgba(52, 211, 153, 0.06), transparent), var(--panel-solid); }
+.timeline-tick::after { content: ""; position: absolute; top: calc(var(--axis-y, 50%) + 2px); height: 9px; width: 1px; background: var(--border); }
+.timeline-tick span { top: calc(var(--axis-y, 50%) + 14px); font-weight: 550; }
+
 .event-card,
 .details-card.event-card { background: linear-gradient(145deg, rgba(245, 158, 11, 0.07), transparent), var(--panel-solid); }
-.details-card.photo-card,
-.bundle-card { background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.08), transparent), var(--panel-solid); }
+.details-card.photo-card { background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.08), transparent), var(--panel-solid); }
 .today-marker { padding-top: 12px; }
 .today-label { letter-spacing: 0.06em; font-size: var(--fs-2xs); padding: 4px 10px; }
 .today-moon { font-size: var(--fs-2xs); margin-bottom: 8px; }
@@ -618,3 +608,6 @@ input:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+[data-theme="light"] .event-chip { background: rgba(217, 119, 6, 0.12); color: #7c3f00; }
+[data-theme="light"] .overview-strip { background: rgba(255, 255, 255, 0.55); }

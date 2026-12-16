@@ -1,4 +1,5 @@
 import type { CelestialEventKind } from "../services/astronomy/eventService";
+import type { Crop } from "../services/autoCrop";
 
 export type TimelineItemType =
   | "photo"
@@ -25,6 +26,15 @@ export interface TimelineItem {
   imageAspect?: number;
 
   filePath?: string;
+
+  // Where the target sits in the preview, so small tiles can zoom in on it.
+  crop?: Crop | null;
+
+  // Total exposure behind a photo, when its subs were recorded.
+  integrationSeconds?: number;
+
+  // Processing stage of a photo (final, processed, stacked…).
+  stage?: string;
 
   source?: string;
 
