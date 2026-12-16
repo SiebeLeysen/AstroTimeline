@@ -103,6 +103,9 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
   const [targetList, setTargetList] = useState<Target[]>([]);
   const [images, setImages] = useState<Record<string, string>>({});
   const [selectedKey, setSelectedKey] = usePersisted<string | null>("targetsSelected", null);
+  // The sky details sheet opens on request, so a target shows one panel at a time.
+  const [skyOpen, setSkyOpen] = useState(false);
+  useEffect(() => setSkyOpen(false), [selectedKey]);
 
   useIntent("targets", intent, (i) => {
     if (i.targetId) setSelectedKey(i.targetId);
@@ -253,7 +256,7 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
   }
 
   return (
-    <div className={selected?.target ? "sheet-open" : ""}>
+    <div className={selected?.target && skyOpen ? "sheet-open" : ""}>
       <PageHeader title="Targets" />
 
       <div className="targets-layout">
@@ -367,12 +370,24 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
               <div className="editor-header">
                 <h2>{selected.name}</h2>
 
-                <button
-                  className="close-button"
-                  onClick={() => setSelectedKey(null)}
-                >
-                  Close
-                </button>
+                <div className="editor-header-actions">
+                  {selected.target && (
+                    <button
+                      className="close-button"
+                      aria-pressed={skyOpen}
+                      onClick={() => setSkyOpen((open) => !open)}
+                    >
+                      Sky details
+                    </button>
+                  )}
+
+                  <button
+                    className="close-button"
+                    onClick={() => setSelectedKey(null)}
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
 
               {selected.target && (
@@ -495,14 +510,14 @@ export function TargetsPage({ intent = null }: { intent?: LibraryIntent | null }
         </div>
       </div>
 
-      {selected?.target && (
+      {selected?.target && skyOpen && (
         <TargetSheet
           title={selected.target.name}
           subtitle={selectedObject?.common_name}
           description={selected.target.description}
           object={selectedObject}
           photoCount={selected.photos.length}
-          onClose={() => setSelectedKey(null)}
+          onClose={() => setSkyOpen(false)}
         />
       )}
     </div>

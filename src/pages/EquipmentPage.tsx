@@ -1,3 +1,4 @@
+import { PageSkeleton } from "../components/PageSkeleton";
 import { useEffect, useState } from "react";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -102,12 +103,15 @@ export function EquipmentPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Gear | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   async function load() {
     try {
       setGear(await listGear());
     } catch (e) {
       notify(String(e), "error");
+    } finally {
+      setLoaded(true);
     }
   }
 
@@ -248,7 +252,9 @@ export function EquipmentPage() {
             </div>
           )}
 
-          {gear.length === 0 && !form && (
+          {!loaded && <PageSkeleton header={false} rows={2} />}
+
+          {loaded && gear.length === 0 && !form && (
             <div className="empty-library">
               <h2>No gear yet</h2>
               <p>

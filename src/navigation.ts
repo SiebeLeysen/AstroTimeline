@@ -13,6 +13,8 @@ export interface LibraryIntent {
   query?: string;
   night?: string;
   importPhotos?: boolean;
+  // Open the Seestar or DWARF folder picker in Sessions.
+  importScope?: boolean;
 }
 
 export type LibraryRequest = Omit<LibraryIntent, "id">;

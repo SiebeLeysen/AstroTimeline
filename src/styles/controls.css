@@ -4,7 +4,7 @@
 
 .close-button {
   border: 1px solid var(--border);
-  background: var(--wash);
+  background: var(--field);
   color: var(--text);
   padding: 6px 14px;
   border-radius: 999px;
@@ -13,8 +13,14 @@
   transition: all 0.2s ease;
 }
 
-.close-button:hover {
-  background: rgba(255, 255, 255, 0.14);
+.close-button:hover,
+.import-button.secondary:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.1);
+  box-shadow: none;
+}
+
+.import-menu .import-button.secondary {
+  margin-left: 0;
 }
 
 .details-header,
@@ -36,21 +42,24 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 22px;
-  border: 1px solid var(--border);
+  padding: 7px 16px;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: linear-gradient(135deg, #3b82f6, #6366f1);
-  color: white;
-  font-size: var(--fs-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-md);
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+  box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.22);
   transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
 .import-button.secondary {
   margin-left: 8px;
-  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--border);
+  background: var(--field);
+  color: var(--text);
+  font-weight: 500;
   box-shadow: none;
 }
 
@@ -61,7 +70,7 @@
 
 .import-button:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 12px 32px rgba(99, 102, 241, 0.5);
+  box-shadow: 0 10px 24px rgba(var(--accent-rgb), 0.3);
 }
 
 .import-button:active:not(:disabled) {
@@ -106,7 +115,7 @@
   margin: 16px var(--page-x) 0;
   padding: 18px;
   border-radius: 16px;
-  background: var(--wash);
+  background: var(--card);
   border: 1px solid var(--border);
 }
 
@@ -130,6 +139,10 @@
   padding: 16px var(--page-x) 0;
 }
 
+.header-actions .events-toolbar {
+  padding: 0;
+}
+
 .toaster {
   position: fixed;
   right: 24px;
@@ -148,8 +161,8 @@
   gap: 10px;
   padding: 12px 18px;
   border-radius: 14px;
-  background: rgba(17, 24, 39, 0.95);
-  border: 1px solid rgba(34, 197, 94, 0.5);
+  background: rgba(var(--surface-rgb), 0.95);
+  border: 1px solid rgba(var(--green-rgb), 0.5);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   font-size: var(--fs-lg);
   font-weight: 600;
@@ -157,7 +170,7 @@
 }
 
 .toast.error {
-  border-color: rgba(239, 68, 68, 0.6);
+  border-color: rgba(var(--red-rgb), 0.6);
 }
 
 .toast-icon {
@@ -167,13 +180,13 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: rgba(34, 197, 94, 0.2);
+  background: rgba(var(--green-rgb), 0.2);
   color: var(--green);
   font-size: var(--fs-xs);
 }
 
 .toast.error .toast-icon {
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(var(--red-rgb), 0.2);
   color: var(--red);
 }
 
@@ -227,7 +240,7 @@
 
 .date-picker-nav:hover,
 .date-picker-foot button:hover {
-  background: rgba(96, 165, 250, 0.2);
+  background: rgba(var(--blue-rgb), 0.2);
 }
 
 .date-picker-grid {
@@ -254,16 +267,16 @@
 }
 
 .date-picker-day:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--fg-rgb), 0.08);
 }
 
 .date-picker-day.today {
-  border-color: rgba(96, 165, 250, 0.6);
+  border-color: rgba(var(--blue-rgb), 0.6);
 }
 
 .date-picker-day.selected {
-  background: var(--blue);
-  color: #07101f;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -280,4 +293,22 @@
   background: transparent;
   color: var(--blue);
   cursor: pointer;
+}
+
+.editor-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.close-button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+/* A word with its explanation on hover (see Term.tsx). */
+.term {
+  text-decoration: underline dotted rgba(var(--muted-rgb), 0.8);
+  text-underline-offset: 3px;
+  cursor: help;
 }

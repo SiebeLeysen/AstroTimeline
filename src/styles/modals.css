@@ -42,7 +42,7 @@
 }
 
 .delete-button:hover {
-  background: rgba(220, 38, 38, 0.95);
+  background: rgba(var(--red-rgb), 0.95);
 }
 
 .modal-overlay {
@@ -50,7 +50,7 @@
 
   inset: 0;
 
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--scrim);
 
   backdrop-filter: blur(10px);
 
@@ -67,12 +67,9 @@
 
   max-width: 90vw;
 
-  background: rgba(17, 24, 39, 0.97);
+  background: rgba(var(--surface-rgb), 0.97);
 
-  border: 1px solid rgba(255,
-      255,
-      255,
-      0.06);
+  border: 1px solid rgba(var(--fg-rgb), 0.06);
 
   border-radius: 20px;
 
@@ -106,7 +103,7 @@
   border-radius: 14px;
 
   background:
-    rgba(255, 255, 255, 0.04);
+    rgba(var(--fg-rgb), 0.04);
 }
 
 .modal-actions {
@@ -122,9 +119,9 @@
 .cancel-button {
   border: none;
 
-  background: var(--wash);
+  background: var(--field);
 
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(var(--fg-rgb), 0.9);
 
   padding: 12px 18px;
 
@@ -140,17 +137,15 @@
 }
 
 .cancel-button:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--fg-rgb), 0.12);
 }
 
 .confirm-delete-button {
   border: none;
 
-  background: linear-gradient(135deg,
-      #ef4444,
-      #dc2626);
+  background: var(--red);
 
-  color: white;
+  color: #fff;
 
   padding: 12px 18px;
 

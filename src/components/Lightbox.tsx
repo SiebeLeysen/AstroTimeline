@@ -35,6 +35,7 @@ interface Props {
 }
 
 const STEP = 1.25;
+const DATE_TIME: Intl.DateTimeFormatOptions = { weekday: "short", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
 
 export function Lightbox({ photos, targetNames, index, onIndex, onClose }: Props) {
   const photo = photos[index];
@@ -123,7 +124,7 @@ export function Lightbox({ photos, targetNames, index, onIndex, onClose }: Props
   const rows: [string, string | undefined][] = [
     ["Target", targetName],
     ["Catalogue", photo.target_name && photo.target_name !== targetName ? photo.target_name : undefined],
-    ["Date", photo.capture_date ? new Date(photo.capture_date).toLocaleString() : undefined],
+    ["Date", photo.capture_date ? new Date(photo.capture_date).toLocaleString(undefined, DATE_TIME) : undefined],
     [
       "Exposure",
       photo.exposure_seconds && photo.exposure_count
@@ -162,7 +163,7 @@ export function Lightbox({ photos, targetNames, index, onIndex, onClose }: Props
             {"\u2212"}
           </button>
 
-          <span className="viewer-zoom">{zoom ? `${Math.round(pan.scale * 100)}%` : "Fit"}</span>
+          <span className="viewer-zoom">{natural ? `${Math.round(pan.scale * 100)}%` : "\u2013"}</span>
 
           <button onClick={() => zoomBy(STEP)} title="Zoom in (+)">
             +

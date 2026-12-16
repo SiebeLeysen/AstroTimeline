@@ -91,6 +91,7 @@ export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null 
 
   useIntent("sessions", intent, (i) => {
     if (i.night) setOpenNight(i.night);
+    if (i.importScope) void runScopeImport(false);
   });
 
   async function reload() {

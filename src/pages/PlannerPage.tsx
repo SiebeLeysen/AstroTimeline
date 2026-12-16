@@ -1,3 +1,7 @@
+import { Term } from "../components/Term";
+import { listGear } from "../services/gearService";
+import { chooseSetup, saveSetupId, savedSetupId } from "../services/planner/defaultSetup";
+import { PageSkeleton } from "../components/PageSkeleton";
 import { useEffect, useMemo, useState } from "react";
 
 import { notify } from "../components/toast";
@@ -124,18 +128,19 @@ export function PlannerPage() {
       const weatherRequest = fetchWeather(lat, lon)
         .then(setWeather)
         .catch((e) => setError(String(e)));
-      const [setupList] = await Promise.all([
+      const [setupList, gear] = await Promise.all([
         getSetups().then((items) => {
           setSetups(items);
           return items;
         }),
+        listGear().catch(() => []),
         getTargets().then(setTargets),
         getPlannedSessions().then(setPlanned),
         getPhotos().then(setPhotos),
       ]);
 
       setSetupId((current) =>
-        setupList.some((s) => s.id === current) ? current : (setupList[0]?.id ?? "")
+        setupList.some((s) => s.id === current) ? current : chooseSetup(setupList, gear, savedSetupId())
       );
 
       await weatherRequest;
@@ -333,6 +338,8 @@ export function PlannerPage() {
         </div>
       )}
 
+      {!(daySky && dayNight) && !(settingsLoaded && !coords) && !error && <PageSkeleton header={false} rows={2} />}
+
       {daySky && dayNight && (
         <div className="planner">
           <div className="sky-card">
@@ -354,9 +361,13 @@ export function PlannerPage() {
                   ? selectedDay === 0
                     ? "No dark hours tonight."
                     : "No dark hours on this night."
-                  : `Dark from ${time(dayNight.samples[0].date)} to ${time(
-                      dayNight.samples[dayNight.samples.length - 1].date
-                    )} (${dayNight.darkness} twilight limit)`}
+                  : (
+                    <>
+                      Dark from {time(dayNight.samples[0].date)} to{" "}
+                      {time(dayNight.samples[dayNight.samples.length - 1].date)} (
+                      <Term of="twilight">{dayNight.darkness} twilight</Term> limit)
+                    </>
+                  )}
               </p>
 
               {daySky.bestWindow && (
@@ -440,7 +451,10 @@ export function PlannerPage() {
               <SetupPicker
                 setups={setups}
                 value={setupId}
-                onChange={setSetupId}
+                onChange={(id) => {
+                  setSetupId(id);
+                  saveSetupId(id);
+                }}
               />
             ) : (
               <p className="muted">

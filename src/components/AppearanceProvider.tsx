@@ -5,6 +5,7 @@ import { observerLocation, ObserverLocation, skyAppearance, ThemeMode } from "..
 import { moonStatus } from "./timeline/moon";
 import { notify } from "./toast";
 import { isMacApp, syncNativeTheme } from "../services/nativeWindow";
+import { shareResolvedTheme } from "../services/sharedTheme";
 
 const STORAGE_KEY = "appearance-mode";
 const REFRESH_MS = 30 * 60000;
@@ -84,6 +85,7 @@ function useSkyAppearance() {
     document.documentElement.dataset.appearance = mode;
     document.documentElement.dataset.theme = resolvedTheme;
     document.documentElement.dataset.sky = sky.palette;
+    shareResolvedTheme(resolvedTheme, sky.palette);
   }, [mode, resolvedTheme, sky.palette]);
 
   useEffect(() => {

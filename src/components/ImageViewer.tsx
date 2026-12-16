@@ -46,7 +46,7 @@ export function ImageViewer({ path, title }: Props) {
             {"\u2212"}
           </button>
 
-          <span className="viewer-zoom">{zoom ? `${Math.round(pan.scale * 100)}%` : "Fit"}</span>
+          <span className="viewer-zoom">{natural ? `${Math.round(pan.scale * 100)}%` : "\u2013"}</span>
 
           <button onClick={() => zoomBy(STEP)} title="Zoom in">
             +

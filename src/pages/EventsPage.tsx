@@ -1,3 +1,4 @@
+import { PageSkeleton } from "../components/PageSkeleton";
 import { useEffect, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { notify } from "../components/toast";
@@ -34,6 +35,11 @@ function formatCountdown(date: Date) {
   if (days === 1) return "1 day";
 
   return `${days} days`;
+}
+
+// Row labels stay short; the expanded row shows the full source.
+function shortSource(source: string) {
+  return source.replace(/\s*\(.*\)$/, "");
 }
 
 export function EventsPage() {
@@ -139,38 +145,42 @@ export function EventsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Sky calendar" title="Events" />
+      <PageHeader
+        eyebrow="Sky calendar"
+        title="Events"
+        actions={
+          <div className="events-toolbar">
+            <Dropdown
+              className="events-filter"
+              value={filter}
+              onChange={(v) => setFilter(v as CelestialEventKind | "all" | "favorites")}
+              options={[
+                { value: "all", label: "All events" },
+                { value: "favorites", label: "Favorites" },
+                ...Object.entries(KIND_LABELS).map(([kind, label]) => ({
+                  value: kind,
+                  label,
+                })),
+              ]}
+            />
 
-      <div className="events-toolbar">
-        <Dropdown
-          className="events-filter"
-          value={filter}
-          onChange={(v) => setFilter(v as CelestialEventKind | "all" | "favorites")}
-          options={[
-            { value: "all", label: "All events" },
-            { value: "favorites", label: "Favorites" },
-            ...Object.entries(KIND_LABELS).map(([kind, label]) => ({
-              value: kind,
-              label,
-            })),
-          ]}
-        />
+            <button
+              className="close-button"
+              onClick={() => load(true)}
+              disabled={loading}
+            >
+              {loading ? "Loading..." : "Refresh"}
+            </button>
 
-        <button
-          className="close-button"
-          onClick={() => load(true)}
-          disabled={loading}
-        >
-          {loading ? "Loading..." : "Refresh"}
-        </button>
-
-        <button
-          className="close-button"
-          onClick={() => setShowForm((s) => !s)}
-        >
-          {showForm ? "Cancel" : "Add event"}
-        </button>
-      </div>
+            <button
+              className="close-button"
+              onClick={() => setShowForm((s) => !s)}
+            >
+              {showForm ? "Cancel" : "Add event"}
+            </button>
+          </div>
+        }
+      />
 
       {showForm && (
         <div className="event-form">
@@ -218,6 +228,8 @@ export function EventsPage() {
       {error && <div className="events-error">{error}</div>}
 
       <div className="events-list">
+        {loading && visible.length === 0 && <PageSkeleton header={false} rows={4} />}
+
         {!loading && visible.length === 0 && !error && (
           <div className="empty-library">
             <h2>No upcoming events</h2>
@@ -303,7 +315,7 @@ export function EventsPage() {
                 onToggle={() => toggleFavorite(event)}
               />
               <span className="event-kind">{KIND_LABELS[event.kind]}</span>
-              <span className="muted">{event.source}</span>
+              <span className="muted" title={event.source}>{shortSource(event.source)}</span>
               {photoCounts[event.id] > 0 && (
                 <span className="event-captured">
                   {photoCounts[event.id]} {photoCounts[event.id] === 1 ? "photo" : "photos"}

@@ -124,7 +124,8 @@ test("the session view renders for a night with nothing imported yet", () => {
     home: { latitude: 50.85, longitude: 4.35 }, onBack() {}, onChanged: async () => {}, onOpenPhoto() {},
   }));
 
-  assert.match(html, /Subs per filter/);
+  // Words such as "Subs" carry an explanation tooltip, so compare the visible text.
+  assert.match(html.replace(/<[^>]+>/g, ""), /Subs per filter/);
   assert.match(html, /No subframes imported/);
   assert.match(html, /Load the night/);
   assert.doesNotMatch(html, /Forget this session/);
