@@ -153,3 +153,12 @@ test("solar previews use clearly labelled illustrations with unique SVG definiti
   }));
   assert.match(full, /Illustration, not a photograph/);
 });
+
+test("only wide star-cluster fields use the Mellinger mosaic", async () => {
+  const { wideFieldSurvey } = await server.ssrLoadModule("/src/components/TargetPreview.tsx");
+  const cluster = { ...object, kind: "Open cluster" };
+  assert.equal(wideFieldSurvey(cluster, 206), true);
+  assert.equal(wideFieldSurvey(cluster, 90), false);
+  assert.equal(wideFieldSurvey({ ...object, kind: "Cluster and nebula" }, 206), false);
+  assert.equal(wideFieldSurvey(object, 206), false);
+});

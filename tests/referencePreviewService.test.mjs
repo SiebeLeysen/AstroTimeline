@@ -225,16 +225,17 @@ test("surfaces API failures and retries rather than caching them", async () => {
   const retry = acquireReferencePhotos(query);
   assert.deepEqual(await retry.promise, []);
   retry.release();
-  assert.equal(attempts, 3);
+  assert.equal(attempts, 4, "one failed search, then search, category listing and broader search");
   await tick();
 });
 
 test("falls back to a broader search when its metadata confirms a colour photograph", async () => {
   const queries = [];
   globalThis.fetch = async (url) => {
-    const query = new URL(url).searchParams.get("gsrsearch");
+    const params = new URL(url).searchParams;
+    const query = params.get("generator") === "categorymembers" ? "list" : params.get("gsrsearch");
     queries.push(query);
-    return query.endsWith(" RGB")
+    return query.endsWith(" RGB") || query === "list"
       ? ok({ batchcomplete: "" })
       : ok(response(page("File:NGC 3002.jpg", {
         metadata: { ImageDescription: value("An optical image showing the galaxy's colours.") },
@@ -243,7 +244,7 @@ test("falls back to a broader search when its metadata confirms a colour photogr
   const subscription = acquireReferencePhotos({ name: "NGC 3002", commonName: "" });
   assert.equal((await subscription.promise).length, 1);
   subscription.release();
-  assert.deepEqual(queries, ['incategory:"NGC 3002" RGB', 'incategory:"NGC 3002"']);
+  assert.deepEqual(queries, ['incategory:"NGC 3002" RGB', "list", 'incategory:"NGC 3002"']);
   await tick();
 });
 
@@ -295,5 +296,21 @@ test("lists the category's files when Commons search is too busy", async () => {
   subscription.release();
   assert.equal(photos.length, 2, "any name in the object's category, but still no infrared or unlicensed files");
   assert.deepEqual(urls, ["search", "categorymembers"]);
+  await tick();
+});
+
+test("lists the category when search finds nothing whose name matches", async () => {
+  const steps = [];
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    steps.push(params.get("generator"));
+    return params.get("generator") === "search"
+      ? ok({ batchcomplete: "" })
+      : ok(response(page("File:Heart and Soul nebulae.jpg")));
+  };
+  const subscription = acquireReferencePhotos({ name: "IC 1849", commonName: "" });
+  assert.equal((await subscription.promise).length, 1);
+  subscription.release();
+  assert.deepEqual(steps, ["search", "categorymembers"]);
   await tick();
 });

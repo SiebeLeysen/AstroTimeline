@@ -5,6 +5,8 @@ export interface SurveyRequest {
   decDeg: number;
   fovArcmin: number;
   size: number;
+  // Wide star-cluster fields come from the Mellinger mosaic rather than DSS2.
+  wideField?: boolean;
 }
 
 export interface SurveyPreview {
@@ -62,6 +64,7 @@ function requestKey(request: SurveyRequest) {
     request.decDeg.toFixed(5),
     (request.fovArcmin / 60).toFixed(4),
     request.size,
+    ...(request.wideField ? ["mellinger"] : []),
   ].join(":");
 }
 
