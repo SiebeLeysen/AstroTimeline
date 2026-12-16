@@ -1105,6 +1105,14 @@
   font-size: var(--fs-2xs);
   font-weight: 650;
   letter-spacing: 0.01em;
+  /* Names such as "Great Orion Nebula" wrap onto a second line instead of being cut short. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .night-tile-roomy .tile-caption {
