@@ -277,11 +277,18 @@ async function queryCommons(
   throw new Error("Wikimedia Commons reference photo lookup failed");
 }
 
-async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
+async function findPhotos(owner: PendingReference): Promise<ReferencePhoto[]> {
+  // Each attempt has its own time budget, so a timed-out attempt can be retried; closing the
+  // card still cancels whichever attempt is running.
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (owner.controller.signal.aborted) cancel();
+  owner.controller.signal.addEventListener("abort", cancel, { once: true });
+  const entry = { ...owner, controller };
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    entry.controller.abort();
+    controller.abort();
   }, TIMEOUT_MS);
   try {
     const errors: string[] = [];
@@ -322,6 +329,7 @@ async function findPhotos(entry: PendingReference): Promise<ReferencePhoto[]> {
     return [];
   } finally {
     clearTimeout(timer);
+    owner.controller.signal.removeEventListener("abort", cancel);
   }
 }
 
