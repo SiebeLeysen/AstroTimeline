@@ -1,19 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+
 import { TimelineItem } from "../../types/timeline";
-import { ExportSelection, TimelineNode } from "./TimelineNode";
-import { TimelineBundleNode } from "./TimelineBundleNode";
-import { layoutTimeline, useLeavingNodes } from "./nodeLayout";
+import { ExportSelection } from "./exportSelection";
 import { TimelineDetailsCard } from "./TimelineDetailsCard";
 import { TimelineAxis } from "./TimelineAxis";
 import { useTimelineWheel } from "./useTimelineWheel";
+import { DAY_MS } from "./timelineScale";
+import { NightColumn } from "./NightTiles";
+import { OverviewStrip } from "./OverviewStrip";
 import {
-  BASE_WIDTH,
-  CANVAS_PADDING,
-  DAY_MS,
-  isCompact,
-  photoHeightKey,
-  placeExpandedCard,
-} from "./timelineScale";
+  LEVEL_ZOOM,
+  MAX_PX_PER_DAY,
+  MIN_PX_PER_DAY,
+  ZoomLevel,
+  bucketNights,
+  groupNights,
+  levelFor,
+  nextLevel,
+  packEventChips,
+} from "./nightLayout";
 import { useAppearance } from "../AppearanceProvider";
 import { DaylightSky } from "../DaylightSky";
 
@@ -30,6 +35,37 @@ interface Props {
   onOpenImage: () => void;
 }
 
+const LEVELS: { level: ZoomLevel; label: string }[] = [
+  { level: "years", label: "Years" },
+  { level: "months", label: "Months" },
+  { level: "nights", label: "Nights" },
+];
+
+// Room kept free at the top for the today label.
+const TOP_ROOM = 30;
+// Between the bottom tile row and the axis: the moon phases.
+const MOON_ROOM = 32;
+const CHIP_ROW = 26;
+
+const startOfDay = (time: number) => {
+  const d = new Date(time);
+
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+
+function rangeLabel(start: number, end: number) {
+  const a = new Date(start);
+  const b = new Date(end);
+  const month = (d: Date, year: boolean) =>
+    d.toLocaleDateString(undefined, { month: "short", ...(year ? { year: "numeric" } : {}) });
+
+  if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()) return month(a, true);
+
+  return `${month(a, a.getFullYear() !== b.getFullYear())} – ${month(b, true)}`;
+}
+
+// Photos gathered per night, month or week as previews above the axis, events labelled below it,
+// and an overview of all years on top to move around in.
 export function HorizontalTimeline({
   items,
   selectedItem,
@@ -39,20 +75,111 @@ export function HorizontalTimeline({
   onOpenImage,
   exportSelection,
 }: Props) {
-  const [zoom, setZoom] = useState(1);
   const { now } = useAppearance();
-
+  const [pxPerDay, setPxPerDay] = useState(LEVEL_ZOOM.months);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const [canvasHeight, setCanvasHeight] = useState(600);
-  const [viewportWidth, setViewportWidth] = useState(0);
-  const [viewportLeft, setViewportLeft] = useState(0);
-  const previousView = useRef<{
-    width: number; padding: number; minDate: number; range: number; viewportWidth: number; scrollLeft: number;
-  } | null>(null);
-  const [photoHeights, setPhotoHeights] = useState<Map<string, number>>(new Map());
+  const wrapperRef = useRef<HTMLElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const frame = useRef(0);
+  // The moment kept in place while zooming or resizing, and where on screen it stays.
+  const anchor = useRef<{ time: number; offset: number } | null>(null);
+  const centre = useRef<number | null>(null);
 
-  const [expandedDays, setExpandedDays] = useState<Set<string>>(new Set());
+  const photos = useMemo(() => items.filter((item) => item.type === "photo"), [items]);
+  const events = useMemo(() => items.filter((item) => item.type === "event"), [items]);
+  const nights = useMemo(() => groupNights(photos), [photos]);
+
+  const times = items.map((item) => item.timestamp.getTime());
+  const rangeStart = startOfDay(Math.min(...times, now.getTime())) - 20 * DAY_MS;
+  const rangeEnd = startOfDay(Math.max(...times, now.getTime())) + 21 * DAY_MS;
+  const rangeDays = (rangeEnd - rangeStart) / DAY_MS;
+
+  const fit = size.width > 0 ? size.width / rangeDays : MIN_PX_PER_DAY;
+  const minPx = Math.min(MAX_PX_PER_DAY, Math.max(MIN_PX_PER_DAY, fit));
+  const px = Math.min(MAX_PX_PER_DAY, Math.max(minPx, pxPerDay));
+  const level = levelFor(px);
+  const width = rangeDays * px;
+
+  const x = (time: number) => ((time - rangeStart) / DAY_MS) * px;
+  const timeAt = (left: number) => rangeStart + (left / px) * DAY_MS;
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    const wrapper = wrapperRef.current;
+
+    if (!el || !wrapper) return;
+
+    const update = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const observer = new ResizeObserver(update);
+
+    observer.observe(el);
+    observer.observe(wrapper);
+    update();
+
+    return () => observer.disconnect();
+  }, [items.length > 0]);
+
+  // Keeps the anchored moment, or the one in the middle, in place whenever the scale changes.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+
+    if (!el || !size.width || !items.length) return;
+
+    const latest = photos.reduce((max, item) => Math.max(max, item.timestamp.getTime()), 0);
+    const target = anchor.current ?? {
+      time: centre.current ?? (latest || now.getTime()),
+      offset: size.width / 2,
+    };
+
+    anchor.current = null;
+    el.scrollLeft = x(target.time) - target.offset;
+    centre.current = timeAt(el.scrollLeft + size.width / 2);
+    setScrollLeft(el.scrollLeft);
+    // x and timeAt follow from these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [px, size.width, rangeStart, rangeEnd, items.length > 0]);
+
+  function zoomTo(next: number, time?: number, offset?: number) {
+    const el = scrollRef.current;
+    const clamped = Math.min(MAX_PX_PER_DAY, Math.max(minPx, next));
+
+    if (el) {
+      const at = offset ?? size.width / 2;
+
+      anchor.current = { time: time ?? timeAt(el.scrollLeft + at), offset: at };
+    }
+
+    setPxPerDay(clamped);
+  }
+
+  useTimelineWheel(scrollRef, (factor, clientX) => {
+    const el = scrollRef.current;
+
+    if (!el) return;
+
+    const offset = clientX - el.getBoundingClientRect().left;
+
+    zoomTo(px * factor, timeAt(el.scrollLeft + offset), offset);
+  }, items.length > 0);
+
+  function zoomInto(start: Date, end: Date) {
+    const days = Math.max((end.getTime() - start.getTime()) / DAY_MS, 1);
+    const wanted = Math.max((size.width * 0.6) / days, LEVEL_ZOOM[nextLevel(level)]);
+
+    zoomTo(wanted, (start.getTime() + end.getTime()) / 2);
+  }
+
+  function seek(time: number, smooth = false) {
+    const el = scrollRef.current;
+
+    if (!el) return;
+
+    const left = x(time) - el.clientWidth / 2;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    el.scrollTo({ left, behavior: smooth && !reduced ? "smooth" : "instant" });
+  }
 
   function selectItem(item: TimelineItem) {
     if (exportSelection) {
@@ -61,158 +188,6 @@ export function HorizontalTimeline({
       onSelect(selectedItem?.id === item.id ? null : item);
     }
   }
-
-  function toggleDay(key: string) {
-    setExpandedDays((currentDays) => {
-      const next = new Set(currentDays);
-
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-
-      return next;
-    });
-  }
-
-  useEffect(() => {
-    const el = canvasRef.current;
-
-    if (!el) return;
-
-    const update = () => {
-      setCanvasHeight(el.clientHeight);
-      setViewportWidth(scrollRef.current?.clientWidth ?? 0);
-    };
-    const observer = new ResizeObserver(update);
-
-    observer.observe(el);
-    if (scrollRef.current) observer.observe(scrollRef.current);
-    update();
-
-    return () => observer.disconnect();
-  }, [items.length]);
-
-  // The estimate can be short, so the real height of the enlarged card decides where it sits.
-  const cardBodyRef = useRef<HTMLDivElement>(null);
-  const [measured, setMeasured] = useState<{ id: string; height: number } | null>(null);
-
-  useEffect(() => {
-    const el = cardBodyRef.current;
-    const id = selectedItem?.id;
-
-    if (!el || !id) {
-      setMeasured(null);
-
-      return;
-    }
-
-    const update = () => setMeasured({ id, height: el.offsetHeight });
-
-    update();
-
-    const observer = new ResizeObserver(update);
-
-    observer.observe(el);
-
-    return () => observer.disconnect();
-  }, [selectedItem?.id]);
-
-  useTimelineWheel(scrollRef, setZoom, items.length);
-
-  const minZoom = Math.max(viewportWidth, 600) / BASE_WIDTH;
-  const width = BASE_WIDTH * Math.max(zoom, minZoom);
-  const canvasPadding = Math.min(CANVAS_PADDING, width * 0.15);
-
-  // Today is included so the marker always falls inside the canvas.
-  const dates = [
-    ...items.map((item) => item.timestamp.getTime()),
-    now.getTime(),
-  ];
-
-  const minDate = Math.min(...dates);
-  const maxDate = Math.max(...dates);
-
-  const range = Math.max(maxDate - minDate, DAY_MS);
-
-  const getPosition = (date: Date) => {
-    return (
-      ((date.getTime() - minDate) / range) *
-        (width - canvasPadding * 2) +
-      canvasPadding
-    );
-  };
-
-  const msPerPx = range / (width - canvasPadding * 2);
-
-  useLayoutEffect(() => {
-    const scroll = scrollRef.current;
-    if (!scroll || !viewportWidth || !items.length) return;
-
-    const previous = previousView.current;
-    const latestPhoto = items.filter((item) => item.type === "photo")
-      .reduce<TimelineItem | null>((latest, item) =>
-        !latest || item.timestamp > latest.timestamp ? item : latest, null);
-    // Preserve the date under the viewport center when zooming or resizing.
-    const focus = previous
-      ? previous.minDate + (
-          (previous.scrollLeft + previous.viewportWidth / 2 - previous.padding) /
-          (previous.width - previous.padding * 2)
-        ) * previous.range
-      : (latestPhoto?.timestamp ?? now).getTime();
-    scroll.scrollLeft = getPosition(new Date(focus)) - viewportWidth / 2;
-    previousView.current = { width, padding: canvasPadding, minDate, range, viewportWidth, scrollLeft: scroll.scrollLeft };
-    setViewportLeft(scroll.scrollLeft);
-  }, [width, canvasPadding, minDate, range, viewportWidth, items.length, selectedItem?.id]);
-
-  const { nodes: current, dense } = layoutTimeline({
-    items,
-    position: getPosition,
-    halfHeight: canvasHeight / 2 - 8,
-    photoHeights,
-    expandedDays,
-  });
-
-  useEffect(() => {
-    setPhotoHeights((current) => current.size === 0 ? current : new Map());
-  }, [items, canvasHeight]);
-
-  // Actual card heights account for wrapped target names and responsive preview sizes.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-
-    if (!canvas) return;
-
-    const observer = new ResizeObserver((entries) => {
-      const measurements = entries.flatMap(({ target }) => {
-        if (!(target instanceof HTMLElement)) return [];
-
-        const id = target.dataset.timelinePhotoId;
-        const height = Math.ceil(target.getBoundingClientRect().height);
-
-        return id !== undefined && height > 0 ? [{ key: photoHeightKey(id, dense), height }] : [];
-      });
-
-      setPhotoHeights((current) => {
-        let next = current;
-
-        for (const { key, height } of measurements) {
-          if (next.get(key) === height) continue;
-
-          if (next === current) next = new Map(current);
-          next.set(key, height);
-        }
-
-        return next;
-      });
-    });
-
-    canvas
-      .querySelectorAll(".timeline-node-photo:not(.timeline-node-leaving) .node-card[data-timeline-photo-id]")
-      .forEach((card) => observer.observe(card));
-
-    return () => observer.disconnect();
-  }, [items, dense, selectedItem?.id, canvasHeight]);
-
-  const leaving = useLeavingNodes(current, items);
 
   useEffect(() => {
     if (!selectedItem) return;
@@ -224,202 +199,183 @@ export function HorizontalTimeline({
     window.addEventListener("keydown", onKey);
 
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedItem]);
+  }, [selectedItem, onSelect]);
 
-  // The card the selection grows out of: its own node, or the day bundle holding it.
-  const selectedNode = selectedItem
-    ? current.find(
-        (n) =>
-          n.item?.id === selectedItem.id ||
-          n.bundle?.items.some((i) => i.id === selectedItem.id)
-      )
-    : undefined;
-
-  const bound = canvasHeight / 2 - 8;
-  const view = scrollRef.current;
-  const expanded = selectedItem && selectedNode
-    ? placeExpandedCard({
-        item: selectedItem,
-        nodeLeft: selectedNode.left,
-        lane: selectedNode.lane,
-        connector: selectedNode.connector,
-        bound,
-        viewLeft: selectedItem ? viewportLeft : view?.scrollLeft ?? 0,
-        viewWidth: view?.clientWidth ?? width,
-        measuredHeight: measured && measured.id === selectedItem.id ? measured.height : null,
-      })
-    : null;
-
-  const viewStart = minDate - canvasPadding * msPerPx;
-  const viewEnd = minDate + (width - canvasPadding) * msPerPx;
-
-  function jumpTo(date: Date) {
-    const scroll = scrollRef.current;
-    if (!scroll) return;
-    scroll.scrollTo({
-      left: getPosition(date) - scroll.clientWidth / 2,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-    });
-  }
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   if (items.length === 0) {
     return (
       <div className="empty-library">
         <h2>No timeline items</h2>
-        <p>
-          Import photos to populate your timeline.
-        </p>
+        <p>Import photos to populate your timeline.</p>
       </div>
     );
   }
 
+  // Vertical layout: previews above the axis, dates and event labels below it.
+  const height = size.height || 500;
+  // A short window keeps the previews and drops the event labels; markers still show events.
+  const short = height < 340;
+  const below = short ? 58 : Math.min(132, Math.max(92, height * 0.22));
+  const axisY = height - below;
+  const tileBottom = axisY - MOON_ROOM;
+  const tileHeight = Math.max(tileBottom - (short ? 8 : TOP_ROOM), 48);
+  const chipRows = Math.max(0, Math.floor((height - axisY - 44) / CHIP_ROW));
+
+  // Only what is on screen, and a screen either side, is drawn.
+  const drawFrom = scrollLeft - size.width * 0.5;
+  const drawTo = scrollLeft + size.width * 1.5;
+  const onScreen = (left: number, right = left) => right >= drawFrom && left <= drawTo;
+
+  const buckets = bucketNights(nights, level).filter((bucket) =>
+    onScreen(x(bucket.start.getTime()), x(bucket.end.getTime()))
+  );
+  const visibleNights = nights.filter((night) => onScreen(x(night.date.getTime())));
+  const { chips } = packEventChips(events.map((item) => ({ item, left: x(item.timestamp.getTime()) })), chipRows);
+
+  const viewStart = timeAt(scrollLeft);
+  const viewEnd = timeAt(scrollLeft + size.width);
+
+  const firstTime = Math.min(...times);
+  const lastPhoto = photos.reduce((max, item) => Math.max(max, item.timestamp.getTime()), 0);
+
   return (
-    <section className="timeline-wrapper">
+    <section className={`timeline-wrapper timeline-level-${level}`} ref={wrapperRef}>
       <DaylightSky />
       <div className="timeline-navigation" role="group" aria-label="Timeline navigation">
-        <strong className="timeline-range">
-          {new Date(minDate).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
-          {" \u2014 "}
-          {new Date(maxDate).toLocaleDateString(undefined, { month: "short", year: "numeric" })}
-        </strong>
-        <div className="timeline-jumps">
-          <button onClick={() => setZoom(minZoom)}>Overview</button>
-          <button onClick={() => jumpTo(new Date(Math.min(...items.map((item) => item.timestamp.getTime()))))}>First</button>
-          <button onClick={() => jumpTo(now)}>Today</button>
-          <button onClick={() => jumpTo(new Date(Math.max(...items.map((item) => item.timestamp.getTime()))))}>Latest</button>
+        <strong className="timeline-range">{rangeLabel(viewStart, viewEnd)}</strong>
+
+        <div className="timeline-levels" role="group" aria-label="Detail">
+          {LEVELS.map(({ level: option, label }) => (
+            <button
+              key={option}
+              className={level === option ? "active" : ""}
+              aria-pressed={level === option}
+              disabled={LEVEL_ZOOM[option] < minPx && option !== level && levelFor(minPx) !== option}
+              onClick={() => zoomTo(LEVEL_ZOOM[option])}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-        <label className="timeline-zoom">
-          Zoom
-          <input type="range" min={minZoom} max="10" step="any" value={Math.max(zoom, minZoom)}
-            onChange={(event) => setZoom(Number(event.target.value))} />
-          <output>{Math.max(zoom, minZoom).toFixed(1)}x</output>
-        </label>
+
+        <div className="timeline-jumps">
+          <button onClick={() => seek(firstTime, true)}>First</button>
+          <button onClick={() => seek(now.getTime(), true)}>Today</button>
+          {lastPhoto > 0 && <button onClick={() => seek(lastPhoto, true)}>Latest photo</button>}
+        </div>
       </div>
 
+      <OverviewStrip
+        nights={nights}
+        events={events}
+        rangeStart={rangeStart}
+        rangeEnd={rangeEnd}
+        viewStart={viewStart}
+        viewEnd={viewEnd}
+        now={now}
+        onSeek={(time) => seek(time)}
+      />
+
+      <div className="timeline-stage">
       <div
         className="timeline-scroll"
         ref={scrollRef}
         onScroll={(event) => {
-          if (previousView.current) previousView.current.scrollLeft = event.currentTarget.scrollLeft;
-          if (selectedItem) setViewportLeft(event.currentTarget.scrollLeft);
+          const left = event.currentTarget.scrollLeft;
+
+          centre.current = timeAt(left + size.width / 2);
+          cancelAnimationFrame(frame.current);
+          frame.current = requestAnimationFrame(() => setScrollLeft(left));
         }}
         tabIndex={0}
         role="region"
         aria-label="Observation timeline. Use left and right arrow keys to scroll."
       >
-        <div
-          className="timeline-canvas"
-          ref={canvasRef}
-          style={{
-            width,
-          }}
-        >
-          <TimelineAxis start={viewStart} end={viewEnd} msPerPx={msPerPx} now={now} position={getPosition} />
+        <div className="timeline-canvas" style={{ width, ["--axis-y" as string]: `${axisY}px` }}>
+          <TimelineAxis
+            start={timeAt(Math.max(drawFrom, 0))}
+            end={timeAt(Math.min(drawTo, width))}
+            msPerPx={DAY_MS / px}
+            now={now}
+            position={(date) => x(date.getTime())}
+          />
 
-          {current.map((node) =>
-            node.item && node.item.id === selectedItem?.id ? null : node.bundle ? (
-              <TimelineBundleNode
-                key={node.id}
-                items={node.bundle.items}
-                left={node.left}
-                lane={node.lane}
-                connectorLength={node.connector}
-                expanded={expandedDays.has(node.bundle.key)}
-                selectedId={selectedItem?.id}
-                exportSelection={exportSelection}
-                onToggleExpand={() => toggleDay(node.bundle!.key)}
-                onSelect={selectItem}
-              />
-            ) : (
-              <TimelineNode
-                key={node.id}
-                item={node.item!}
-                left={node.left}
-                lane={node.lane}
-                connectorLength={node.connector}
-                selected={selectedItem?.id === node.id}
-                compact={isCompact(node.item!)}
-                dense={dense}
-                exportSelection={exportSelection}
-                onClick={() => selectItem(node.item!)}
-              />
-            )
-          )}
+          {visibleNights.map((night) => (
+            <i
+              key={night.key}
+              className="night-dot"
+              style={{ left: x(night.date.getTime() + DAY_MS * 0.9) }}
+              title={night.date.toLocaleDateString()}
+            />
+          ))}
 
-          {leaving.map((node) =>
-              node.bundle ? (
-                <TimelineBundleNode
-                  key={`leaving-${node.id}`}
-                  items={node.bundle.items}
-                  left={node.left}
-                  lane={node.lane}
-                  connectorLength={node.connector}
-                  expanded={false}
-                  leaving
-                  onToggleExpand={() => undefined}
-                  onSelect={() => undefined}
-                />
-              ) : (
-                <TimelineNode
-                  key={`leaving-${node.id}`}
-                  item={node.item!}
-                  left={node.left}
-                  lane={node.lane}
-                  connectorLength={node.connector}
-                  selected={false}
-                  leaving
-                  compact={isCompact(node.item!)}
-                  onClick={() => undefined}
-                />
-              )
-            )}
+          {buckets.map((bucket) => (
+            <NightColumn
+              key={bucket.key}
+              bucket={bucket}
+              level={level}
+              left={x(bucket.start.getTime())}
+              width={x(bucket.end.getTime()) - x(bucket.start.getTime())}
+              bottom={tileBottom}
+              height={tileHeight}
+              selectedId={selectedItem?.id}
+              exportSelection={exportSelection}
+              onZoomInto={zoomInto}
+              onSelect={selectItem}
+            />
+          ))}
 
-          {selectedItem && expanded && (
-            <div
-              className={`timeline-node timeline-node-expanded timeline-node-${selectedItem.type}`}
-              style={{
-                left: `calc(${expanded.left}px)`,
-                width: expanded.cardWidth,
-              }}
+          {events.filter((event) => onScreen(x(event.timestamp.getTime()))).map((event) => (
+            <button
+              key={event.id}
+              type="button"
+              className={`event-marker ${event.id === selectedItem?.id ? "selected" : ""}`}
+              style={{ left: x(event.timestamp.getTime()) }}
+              aria-label={`${event.title}, ${event.timestamp.toLocaleDateString()}`}
+              title={event.title}
+              onClick={() => selectItem(event)}
+            />
+          ))}
+
+          {chips.filter((chip) => onScreen(chip.left, chip.left + chip.width)).map((chip) => (
+            <button
+              key={chip.item.id}
+              type="button"
+              className={`event-chip ${chip.item.timestamp > now ? "event-chip-future" : ""} ${chip.item.id === selectedItem?.id ? "selected" : ""}`}
+              style={{ left: chip.left, top: axisY + 40 + chip.row * CHIP_ROW, maxWidth: chip.width }}
+              onClick={() => selectItem(chip.item)}
+              tabIndex={-1}
             >
-              <div
-                className="timeline-connector"
-                style={{
-                  top: expanded.connectorTop,
-                  height: expanded.connectorHeight,
-                }}
-              />
-
-              <div className="timeline-dot" />
-
-              <div
-                ref={cardBodyRef}
-                className="timeline-node-body expanded-body"
-                style={{
-                  transformOrigin: expanded.lane === "top" ? "bottom center" : "top center",
-                  transform: `${expanded.transform} translateX(${expanded.shiftX}px)`,
-                }}
-              >
-                <TimelineDetailsCard
-                  item={selectedItem}
-                  wide={expanded.wide}
-                  maxHeight={Math.max(bound * 2 - 8, 200)}
-                  onClose={() => onSelect(null)}
-                  onToggleFavorite={onToggleFavorite}
-                  onDelete={onDeleteEvent}
-                  onOpenImage={onOpenImage}
-                />
-              </div>
-            </div>
-          )}
+              {chip.item.favorite && <span className="card-star">{"★"} </span>}
+              {chip.item.title}
+            </button>
+          ))}
         </div>
       </div>
+
+      {selectedItem && (
+        <div className="timeline-inspector">
+          <TimelineDetailsCard
+            item={selectedItem}
+            maxHeight={Math.max(size.height - 24, 220)}
+            onClose={() => onSelect(null)}
+            onToggleFavorite={onToggleFavorite}
+            onDelete={onDeleteEvent}
+            onOpenImage={onOpenImage}
+          />
+        </div>
+      )}
+      </div>
+
       <div className="timeline-footer">
         <div className="timeline-legend">
-          <span><i className="legend-dot photo" /> Photos</span>
+          <span><i className="legend-dot photo" /> {level === "years" ? "Months" : level === "months" ? "Nights" : "Photos"}</span>
           {!exportSelection && <span><i className="legend-dot event" /> Events</span>}
         </div>
-        <span className="timeline-navigation-hint">Scroll to explore · Shift + scroll to zoom</span>
+        <span className="timeline-navigation-hint">
+          Scroll to explore · pinch or Shift + scroll to zoom · click a tile to look closer
+        </span>
       </div>
     </section>
   );

@@ -1,14 +1,15 @@
-import { Dispatch, RefObject, SetStateAction, useEffect } from "react";
+import { RefObject, useEffect, useRef } from "react";
 
-import { BASE_WIDTH } from "./timelineScale";
-
-// Wheel scrolls the timeline sideways; Shift, Alt or Ctrl with the wheel zooms.
-// A native listener, since React's onWheel is passive and cannot preventDefault.
+// Wheel scrolls the timeline sideways; a pinch, or Shift, Alt or Ctrl with the wheel, zooms
+// around the pointer. A native listener, since React's onWheel is passive and cannot preventDefault.
 export function useTimelineWheel(
   scrollRef: RefObject<HTMLDivElement | null>,
-  setZoom: Dispatch<SetStateAction<number>>,
+  onZoom: (factor: number, clientX: number) => void,
   resubscribeKey: unknown,
 ) {
+  const zoom = useRef(onZoom);
+  zoom.current = onZoom;
+
   useEffect(() => {
     const el = scrollRef.current;
 
@@ -26,34 +27,23 @@ export function useTimelineWheel(
     };
 
     const onWheel = (e: WheelEvent) => {
-      // Expanded photo bundles must scroll too, so every image remains selectable.
-      const card = (e.target as HTMLElement).closest?.(".details-card, .bundle-rows-expanded") as HTMLElement | null;
-
-      if (card && card.scrollHeight > card.clientHeight) {
-        // Scrolled by hand: the browser blocks native scrolling once a gesture began on the timeline.
-        e.preventDefault();
-        card.scrollTop += e.deltaY;
-
-        return;
-      }
-
       e.preventDefault();
 
-      const delta = e.deltaY || e.deltaX;
-
-      if (delta === 0) return;
-
       if (e.shiftKey || e.altKey || e.ctrlKey || ctrlHeld) {
-        setZoom((z) =>
-          delta < 0
-            ? Math.min(z * 1.1, 10)
-            : Math.max(z / 1.1, Math.max(el.clientWidth, 600) / BASE_WIDTH)
-        );
+        const delta = e.deltaY || e.deltaX;
+
+        if (delta === 0) return;
+
+        // Trackpad pinches send small deltas, mouse wheels large ones; both stay gentle.
+        const factor = Math.min(1.25, Math.max(0.8, Math.exp(-delta * 0.004)));
+
+        zoom.current(factor, e.clientX);
 
         return;
       }
 
-      el.scrollLeft -= delta;
+      // Unchanged from before: the wheel moves the timeline sideways.
+      el.scrollLeft -= e.deltaY || e.deltaX;
     };
 
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -67,5 +57,5 @@ export function useTimelineWheel(
       window.removeEventListener("keyup", onKey);
       window.removeEventListener("blur", onBlur);
     };
-  }, [scrollRef, setZoom, resubscribeKey]);
+  }, [scrollRef, resubscribeKey]);
 }
