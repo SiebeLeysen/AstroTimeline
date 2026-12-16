@@ -140,6 +140,10 @@ function AppContent() {
     openLibrary({ tab: "photos", importPhotos: true });
   }
 
+  function importScopeFromTimeline() {
+    openLibrary({ tab: "sessions", importScope: true });
+  }
+
   function openPage(page: Page) {
     setActivePage(page);
   }
@@ -262,6 +266,7 @@ function AppContent() {
                 openImageWindow(item.filePath, item.title)
               }
               onImportPhotos={importFromTimeline}
+              onImportScope={importScopeFromTimeline}
               onOpenSettings={() => openPage("settings")}
               onOpenEquipment={features.equipment ? () => openPage("equipment") : undefined}
             />

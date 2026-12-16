@@ -1435,3 +1435,34 @@
     animation: none;
   }
 }
+
+/* Steps sit on the card like fields: solid, so they never look muddy in light mode. */
+.getting-started-steps li { background: var(--field); }
+
+.getting-started-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 2;
+  margin-top: 6px;
+}
+
+.getting-started-actions .import-button { margin: 0; }
+
+.getting-started-glossary {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.getting-started-glossary summary { cursor: pointer; }
+
+.getting-started-glossary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 10px 0 0;
+}
+
+.getting-started-glossary dt { color: var(--text); font-weight: 600; }
+.getting-started-glossary dd { margin: 0; }

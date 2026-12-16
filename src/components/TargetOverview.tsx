@@ -1,3 +1,4 @@
+import { Term } from "./Term";
 import { useMemo, useState } from "react";
 
 import { notify } from "./toast";
@@ -77,7 +78,7 @@ export function TargetOverview({ name, photos, goalHours, object, tonight }: Pro
     <div className="target-overview">
       <div className="stat-grid overview-stats">
         <div className="stat-card">
-          <span>Integration</span>
+          <span><Term of="integration">Integration</Term></span>
           <strong>{total > 0 ? formatDuration(total) : "n/a"}</strong>
         </div>
 

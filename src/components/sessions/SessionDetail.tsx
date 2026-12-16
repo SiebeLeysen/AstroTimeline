@@ -1,3 +1,4 @@
+import { Term } from "../Term";
 import { useEffect, useMemo, useState } from "react";
 
 import { Dropdown } from "../Dropdown";
@@ -195,8 +196,8 @@ export function SessionDetail(props: Props) {
       </header>
 
       <div className="stat-grid session-detail-stats">
-        <div className="stat-card"><span>Light frames</span><strong>{subs.filter((s) => s.frame_type === "light").length}</strong></div>
-        <div className="stat-card"><span>Integration</span><strong>{lightSeconds > 0 ? formatDuration(lightSeconds) : "—"}</strong></div>
+        <div className="stat-card"><span><Term of="light">Light frames</Term></span><strong>{subs.filter((s) => s.frame_type === "light").length}</strong></div>
+        <div className="stat-card"><span><Term of="integration">Integration</Term></span><strong>{lightSeconds > 0 ? formatDuration(lightSeconds) : "—"}</strong></div>
         <div className="stat-card"><span>Moon</span><strong>{conditions.moonIllumination}%</strong><small>{conditions.moonName}</small></div>
         <div className="stat-card">
           <span>Darkness</span>
@@ -207,7 +208,7 @@ export function SessionDetail(props: Props) {
 
       <div className="session-detail-grid">
         <section className="session-panel">
-          <h3>Subs per filter</h3>
+          <h3><Term of="sub">Subs</Term> per filter</h3>
           {filters.length === 0 ? (
             <p className="muted">
               No subframes imported for this night. Use Import subs to read the headers of its FITS or XISF files.

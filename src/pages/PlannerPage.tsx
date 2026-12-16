@@ -1,3 +1,4 @@
+import { Term } from "../components/Term";
 import { listGear } from "../services/gearService";
 import { chooseSetup, saveSetupId, savedSetupId } from "../services/planner/defaultSetup";
 import { PageSkeleton } from "../components/PageSkeleton";
@@ -360,9 +361,13 @@ export function PlannerPage() {
                   ? selectedDay === 0
                     ? "No dark hours tonight."
                     : "No dark hours on this night."
-                  : `Dark from ${time(dayNight.samples[0].date)} to ${time(
-                      dayNight.samples[dayNight.samples.length - 1].date
-                    )} (${dayNight.darkness} twilight limit)`}
+                  : (
+                    <>
+                      Dark from {time(dayNight.samples[0].date)} to{" "}
+                      {time(dayNight.samples[dayNight.samples.length - 1].date)} (
+                      <Term of="twilight">{dayNight.darkness} twilight</Term> limit)
+                    </>
+                  )}
               </p>
 
               {daySky.bestWindow && (

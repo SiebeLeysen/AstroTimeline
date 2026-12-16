@@ -53,6 +53,7 @@ interface TimelinePageProps {
   onDeleteEvent: () => void;
   onOpenImage: (item: TimelineItem) => void;
   onImportPhotos: () => void;
+  onImportScope?: () => void;
   onOpenSettings: () => void;
   // Left out when the Equipment page is turned off.
   onOpenEquipment?: () => void;
@@ -66,6 +67,7 @@ export function TimelinePage({
   onDeleteEvent,
   onOpenImage,
   onImportPhotos,
+  onImportScope,
   onOpenSettings,
   onOpenEquipment,
 }: TimelinePageProps) {
@@ -189,6 +191,7 @@ export function TimelinePage({
           <GettingStarted
             photoCount={photos.length}
             onImport={onImportPhotos}
+            onImportScope={onImportScope}
             onOpenSettings={onOpenSettings}
             onOpenEquipment={onOpenEquipment}
           />

@@ -305,3 +305,10 @@
   border-color: rgba(var(--accent-rgb), 0.45);
   background: rgba(var(--accent-rgb), 0.1);
 }
+
+/* A word with its explanation on hover (see Term.tsx). */
+.term {
+  text-decoration: underline dotted rgba(var(--muted-rgb), 0.8);
+  text-underline-offset: 3px;
+  cursor: help;
+}
