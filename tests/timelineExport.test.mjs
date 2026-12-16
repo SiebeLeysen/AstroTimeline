@@ -16,10 +16,10 @@ const { timelineFilterKey } =
   await server.ssrLoadModule("/src/components/timeline/filters.ts");
 const { TimelineExportDialog } =
   await server.ssrLoadModule("/src/components/timeline/TimelineExportDialog.tsx");
-const { TimelineNode } =
-  await server.ssrLoadModule("/src/components/timeline/TimelineNode.tsx");
-const { TimelineBundleNode } =
-  await server.ssrLoadModule("/src/components/timeline/TimelineBundleNode.tsx");
+const { NightColumn } =
+  await server.ssrLoadModule("/src/components/timeline/NightTiles.tsx");
+const { bucketNights, groupNights } =
+  await server.ssrLoadModule("/src/components/timeline/nightLayout.ts");
 
 const options = { scale: 2, orientation: "vertical", dates: true, descriptions: false };
 const photo = (id, date = "2025-01-02") => ({
@@ -139,31 +139,38 @@ test("dialog only configures the photos chosen on the timeline", () => {
   assert.ok(markup.includes("Lossless PNG in both modes"));
 });
 
-test("timeline photos expose unchecked and checked export controls; events cannot be selected", () => {
-  const props = { item: photo("a"), left: 200, lane: "top", connectorLength: 36,
-    selected: false, onClick() {}, exportSelection: { selectedIds: new Set(), onToggle() {} } };
-  const unchecked = renderToStaticMarkup(createElement(TimelineNode, props));
-  assert.match(unchecked, /role="checkbox" aria-checked="false"/);
-  assert.match(unchecked, /tabindex="0"/);
-  const checked = renderToStaticMarkup(createElement(TimelineNode, {
-    ...props, exportSelection: { ...props.exportSelection, selectedIds: new Set(["a"]) },
+function column(items, level, selectedIds) {
+  const [bucket] = bucketNights(groupNights(items), level);
+
+  return renderToStaticMarkup(createElement(NightColumn, {
+    bucket, level, left: 0, width: 600, bottom: 600, height: 600,
+    onZoomInto() {}, onSelect() {},
+    exportSelection: { selectedIds: new Set(selectedIds), onToggle() {} },
   }));
-  assert.match(checked, /aria-checked="true"/);
-  assert.match(checked, /export-checked/);
-  const nonPhoto = renderToStaticMarkup(createElement(TimelineNode, { ...props, item: event("a") }));
-  assert.ok(!nonPhoto.includes('role="checkbox"'));
+}
+
+test("in export mode every photo tile is a toggle showing whether it is included", () => {
+  const items = [photo("a", "2025-01-02T22:00:00"), photo("b", "2025-01-02T23:00:00")];
+  const markup = column(items, "nights", ["b"]);
+
+  assert.equal([...markup.matchAll(/aria-pressed=/g)].length, 2);
+  assert.equal([...markup.matchAll(/aria-pressed="true"/g)].length, 1);
+  assert.match(markup, /export-checked/);
 });
 
-test("same-day bundles expose individual selection and preserve collapsed-row expansion", () => {
-  const props = { items: [photo("a"), photo("b"), photo("c"), photo("d")], left: 200,
-    lane: "top", connectorLength: 36, expanded: false, onToggleExpand() {}, onSelect() {},
-    exportSelection: { selectedIds: new Set(["b", "d"]), onToggle() {} } };
-  const collapsed = renderToStaticMarkup(createElement(TimelineBundleNode, props));
-  assert.equal([...collapsed.matchAll(/role="checkbox"/g)].length, 3);
-  assert.match(collapsed, /\+1 more/);
-  const expanded = renderToStaticMarkup(createElement(TimelineBundleNode, { ...props, expanded: true }));
-  assert.equal([...expanded.matchAll(/role="checkbox"/g)].length, 4);
-  assert.equal([...expanded.matchAll(/aria-checked="true"/g)].length, 2);
+test("a night tile toggles all its photos and shows when only some are included", () => {
+  const items = [photo("a", "2025-01-02T22:00:00"), photo("b", "2025-01-02T23:00:00"), photo("c", "2025-01-05T22:00:00")];
+  const markup = column(items, "months", ["a"]);
+
+  assert.equal([...markup.matchAll(/aria-pressed=/g)].length, 2);
+  assert.match(markup, /export-partial/);
+  assert.ok(!markup.includes("export-checked"));
+});
+
+test("month mosaics are not selectable; they zoom in instead", () => {
+  const markup = column([photo("a", "2025-01-02T22:00:00")], "years", ["a"]);
+
+  assert.ok(!markup.includes("aria-pressed"));
 });
 
 test("renders a 3840px PNG from original files, in order, without cropping", async () => {
