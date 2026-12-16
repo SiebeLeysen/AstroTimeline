@@ -1,21 +1,45 @@
 name: Release
 
+# Push a version tag (git tag v1.2.3 && git push origin v1.2.3) to release.
+# The repo uses immutable releases, so assets can't be added after publishing. This
+# workflow creates a draft, uploads every installer plus latest.json to it, and only
+# publishes once all builds succeed.
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - name: Create draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/releases" \
+            -f tag_name="$TAG" -f name="AstroTimeline $TAG" \
+            -F draft=true -F generate_release_notes=true --jq '.id')
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: create-release
     strategy:
+      # Let every platform finish, so one failure doesn't hide another.
+      fail-fast: false
       matrix:
         include:
           - platform: macos-latest
           - platform: windows-latest
 
     runs-on: ${{ matrix.platform }}
-
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout
@@ -44,9 +68,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
         with:
-          releaseId: ${{ github.event.release.id }}
+          releaseId: ${{ needs.create-release.outputs.release_id }}
           # Signed updater bundles plus latest.json, which the app's updater reads from
           # releases/latest/download/latest.json. Enabled only here, so local and CI builds
           # need no signing key.
           includeUpdaterJson: true
           args: --config src-tauri/tauri.release.conf.json
+
+  publish-release:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}" \
+            -F draft=false -f make_latest=true
