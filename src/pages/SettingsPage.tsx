@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { notify } from "../components/toast";
 import { ask } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
 import { backupDatabase, relaunchApp, restoreDatabase } from "../services/maintenanceService";
 import { FEATURES, setFeature, useFeatures } from "../hooks/useFeatures";
 import { chooseAstapProgram, clearAstapProgram, getSetting, setSetting } from "../services/solveService";
@@ -11,6 +12,7 @@ import {
   saveSettings,
 } from "../services/astronomy/eventService";
 import { PageHeader } from "../components/PageHeader";
+import { checkForUpdates } from "../services/updateService";
 
 // Empty is allowed (no location yet); anything else must be a number in range.
 function locationError(latitude: string, longitude: string, elevation: string) {
@@ -49,6 +51,22 @@ export function SettingsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [astapPath, setAstapPath] = useState("");
   const [solveFov, setSolveFov] = useState("");
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+
+  useEffect(() => {
+    getVersion().then(setAppVersion).catch(() => setAppVersion(null));
+  }, []);
+
+  async function handleCheckUpdates() {
+    setCheckingUpdates(true);
+
+    try {
+      await checkForUpdates({ manual: true });
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }
 
   async function handleBackup() {
     const stamp = new Date().toISOString().slice(0, 10);
@@ -240,6 +258,16 @@ export function SettingsPage() {
 
           <button className="close-button" onClick={handleRestore}>
             Restore backup
+          </button>
+        </div>
+
+        <h2>About</h2>
+
+        <p className="muted">AstroTimeline {appVersion ? `version ${appVersion}` : ""}</p>
+
+        <div className="path-row">
+          <button className="close-button" onClick={handleCheckUpdates} disabled={checkingUpdates}>
+            {checkingUpdates ? "Checking..." : "Check for updates"}
           </button>
         </div>
 
