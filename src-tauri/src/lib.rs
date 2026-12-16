@@ -16,6 +16,7 @@ mod photo_repository;
 mod photo_event_repository;
 mod image_service;
 mod survey_preview;
+mod reference_image;
 mod settings_repository;
 mod target_repository;
 mod solve_service;
@@ -703,6 +704,7 @@ pub fn run() {
                 survey_preview::get_cached_survey_preview,
                 survey_preview::delete_cached_survey_preview,
                 survey_preview::download_survey_preview,
+                reference_image::load_reference_image,
                 image_service::save_png,
                 image_service::save_text,
                 choose_astap_program,
