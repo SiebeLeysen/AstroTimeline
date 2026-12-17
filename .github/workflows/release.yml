@@ -18,6 +18,21 @@ jobs:
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # A tag pushed before the version bump was merged would publish an immutable release
+      # with the old version under the new tag, and that tag can never be reused.
+      - name: Check tag matches app version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match the app version $version in tauri.conf.json. Bump the version, merge, pull, then tag."
+            exit 1
+          fi
+
       - name: Create draft release
         id: create
         env:
