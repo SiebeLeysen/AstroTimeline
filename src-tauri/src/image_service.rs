@@ -215,14 +215,59 @@ pub async fn save_text(app: tauri::AppHandle, contents: String, file_name: Strin
     .map_err(|e| e.to_string())?
 }
 
+fn is_tiff(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff"))
+}
+
+// Only WebKit (macOS) can show a TIFF; the web views on Windows and Linux cannot. So a TIFF is
+// sent as a full-size 8-bit PNG, with its colour profile kept.
+fn tiff_as_png(path: &str) -> Result<Vec<u8>, String> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader};
+
+    let unreadable = |e: String| format!("Cannot open {path}: {e}");
+
+    let mut decoder = ImageReader::open(path)
+        .and_then(|reader| reader.with_guessed_format())
+        .map_err(|e| unreadable(e.to_string()))?
+        .into_decoder()
+        .map_err(|e| unreadable(e.to_string()))?;
+    let profile = decoder.icc_profile().ok().flatten();
+    let image = DynamicImage::from_decoder(decoder).map_err(|e| unreadable(e.to_string()))?;
+    // A grey image keeps its single channel, because its profile only fits grey pixels.
+    let image = match (image.color().has_color(), image.color().has_alpha()) {
+        (true, true) => DynamicImage::ImageRgba8(image.into_rgba8()),
+        (true, false) => DynamicImage::ImageRgb8(image.into_rgb8()),
+        (false, true) => DynamicImage::ImageLumaA8(image.into_luma_alpha8()),
+        (false, false) => DynamicImage::ImageLuma8(image.into_luma8()),
+    };
+
+    let mut bytes = Vec::new();
+    let mut encoder = PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::Sub);
+
+    if let Some(profile) = profile {
+        // A profile the encoder cannot store only costs exact colours, not the picture.
+        let _ = encoder.set_icc_profile(profile);
+    }
+
+    image
+        .write_with_encoder(encoder)
+        .map_err(|e| format!("Cannot show {path}: {e}"))?;
+
+    Ok(bytes)
+}
+
 #[tauri::command]
 pub async fn load_image(db: tauri::State<'_, Db>, path: String) -> Result<String, String> {
     ensure_library_image(db.inner(), &path)?;
 
     tauri::async_runtime::spawn_blocking(move || {
-        fs::read(path)
-            .map(|bytes| general_purpose::STANDARD.encode(bytes))
-            .map_err(|e| e.to_string())
+        let bytes = if is_tiff(&path) { tiff_as_png(&path)? } else { fs::read(&path).map_err(|e| e.to_string())? };
+
+        Ok(general_purpose::STANDARD.encode(bytes))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -231,6 +276,36 @@ pub async fn load_image(db: tauri::State<'_, Db>, path: String) -> Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tiff_is_shown_as_a_full_size_png() {
+        let dir = std::env::temp_dir().join(format!("astrotimeline-tiff-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let colour = dir.join("colour.TIF");
+        let grey = dir.join("grey.tiff");
+        image::ImageBuffer::from_pixel(50, 30, image::Rgb([65535u16, 32768, 0]))
+            .save_with_format(&colour, image::ImageFormat::Tiff)
+            .unwrap();
+        image::ImageBuffer::from_pixel(20, 10, image::Luma([32768u16]))
+            .save_with_format(&grey, image::ImageFormat::Tiff)
+            .unwrap();
+
+        let show = |path: &Path| {
+            assert!(is_tiff(path.to_str().unwrap()));
+            let png = tiff_as_png(path.to_str().unwrap()).unwrap();
+            image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap()
+        };
+        let image = show(&colour);
+        assert_eq!((image.width(), image.height(), image.color()), (50, 30, image::ColorType::Rgb8));
+        assert_eq!(image.to_rgb8().get_pixel(0, 0).0, [255, 128, 0]);
+        assert_eq!(show(&grey).color(), image::ColorType::L8);
+
+        fs::write(&grey, b"not an image").unwrap();
+        assert!(tiff_as_png(grey.to_str().unwrap()).unwrap_err().contains("Cannot open"));
+        assert!(!is_tiff("/a/photo.jpg"));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn smaller_thumbnails_reuse_larger_cached_images() {

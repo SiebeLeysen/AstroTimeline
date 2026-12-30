@@ -22,7 +22,7 @@
       photos.push({ id: pid, file_path: `/sample/${tg[0].replace(/ /g,"")}_${night}_${k}.jpg`, capture_date: new Date(t + k * 3600000).toISOString(),
         target_name: tg[0], target_id: "t" + T.indexOf(tg), ra_deg: tg[3], dec_deg: tg[4], field_deg: 2.1,
         stage: ["stacked","processed","final"][Math.floor(rnd()*3)], exposure_seconds: exp, exposure_count: cnt,
-        equipment: "Redcat 51 · ASI2600MC", location_name: "Backyard", metadata_status: "ok", imported_at: new Date(t+86400000).toISOString() });
+        gear: ["William Optics RedCat 51", "ZWO ASI2600MC Pro"], location_name: "Backyard", metadata_status: "ok", imported_at: new Date(t+86400000).toISOString() });
     }
     sessions.push({ id: "s" + sessions.length, night, location_name: rnd() < .8 ? "Backyard" : "Dark site, Ardennes", latitude: 50.85, longitude: 4.35,
       notes: rnd() < .3 ? "Clear after midnight, some dew." : "", seeing: 1 + Math.floor(rnd()*5), rating: 2 + Math.floor(rnd()*4),

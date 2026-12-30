@@ -67,11 +67,15 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .close_window()
         .build()?;
 
-    Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu])
+    let help_menu = SubmenuBuilder::new(app, "Help")
+        .item(&MenuItemBuilder::with_id("report", "Report a Problem…").build(app)?)
+        .build()?;
+
+    Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu, &help_menu])
 }
 
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    if id.starts_with("page:") || id == "search" {
+    if id.starts_with("page:") || id == "search" || id == "report" {
         let _ = app.emit("menu", id);
     }
 }

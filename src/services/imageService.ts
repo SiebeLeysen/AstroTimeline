@@ -11,10 +11,8 @@ export async function loadImage(
       { path }
     );
 
-  const extension =
-    path.toLowerCase().endsWith(".png")
-      ? "png"
-      : "jpeg";
+  // The backend sends TIFFs as PNG, since not every web view can show a TIFF.
+  const extension = /\.(png|tiff?)$/i.test(path) ? "png" : "jpeg";
 
   return `data:image/${extension};base64,${data}`;
 }

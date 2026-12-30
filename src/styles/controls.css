@@ -19,10 +19,6 @@
   box-shadow: none;
 }
 
-.import-menu .import-button.secondary {
-  margin-left: 0;
-}
-
 .details-header,
 .editor-header {
   display: flex;

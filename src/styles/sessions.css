@@ -492,11 +492,21 @@
    SESSION DETAIL
 -------------------- */
 
-.import-menu {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
+.action-menu {
+  position: relative;
+}
+
+.action-menu .target-picker-menu {
+  left: auto;
+  width: 300px;
+}
+
+.action-menu .target-option {
+  width: 100%;
+}
+
+.action-menu .target-option-sub {
+  overflow-wrap: anywhere;
 }
 
 .import-night p {

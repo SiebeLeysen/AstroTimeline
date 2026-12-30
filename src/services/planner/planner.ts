@@ -362,6 +362,11 @@ function framingScore(ratio: number) {
   return clamp(80 - (ratio - 1) * 100);
 }
 
+// How much of a planet's detail the setup can show, 0 to 1. A planet is never large in the frame,
+// so full marks need only 3% of the long side: about Jupiter at 2000 mm on a small sensor.
+const PLANET_FULL_RATIO = 0.03;
+const planetFit = (ratio: number) => clamp(ratio / PLANET_FULL_RATIO, 0, 1);
+
 function framingLabel(ratio: number) {
   if (ratio < 0.1) return "Very small in frame";
   if (ratio < 0.25) return "Small in frame";
@@ -419,7 +424,9 @@ export function rankTargets(
 
     const ratio = object.major_arcmin / fovLong;
     const solar = SOLAR_KINDS.includes(object.kind) && SOLAR_NAMES.has(object.name);
-    const frameScore = solar && object.kind === "Planet" ? 70 : framingScore(ratio);
+    const planet = solar && object.kind === "Planet";
+    const fit = planet ? planetFit(ratio) : 1;
+    const frameScore = planet ? 100 * fit : framingScore(ratio);
 
     const minor = object.minor_arcmin || object.major_arcmin;
 
@@ -453,8 +460,11 @@ export function rankTargets(
 
     const moonScore = 100 * (1 - moonPenalty);
 
+    // Planets are always bright and shrug off moonlight, so without this they would top the list
+    // on setups that show them as a dot.
     const score = Math.round(
-      0.35 * altitudeScore + 0.3 * frameScore + 0.2 * brightnessScore + 0.15 * moonScore
+      (0.35 * altitudeScore + 0.3 * frameScore + 0.2 * brightnessScore + 0.15 * moonScore) *
+        (0.3 + 0.7 * fit)
     );
 
     const bestTime = window.samples[bestIndex].date;
@@ -462,7 +472,7 @@ export function rankTargets(
     const reasons = [
       `Peaks at ${Math.round(maxAltitude)}\u00b0 around ${bestTime.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`,
       `Above 30\u00b0 for ${hoursHigh.toFixed(1)} h`,
-      `${solar && object.kind === "Planet" ? "Planet, best with a long focal length or barlow" : framingLabel(ratio)} (${Math.round(ratio * 100)}% of the long side)`,
+      `${planet ? "Planet, best with a long focal length or barlow" : framingLabel(ratio)} (${Math.round(ratio * 100)}% of the long side)`,
     ];
 
     reasons.push(

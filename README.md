@@ -33,7 +33,7 @@ to regenerate them._
 
 ## Install
 
-Download the latest release for macOS or Windows from the
+Download the latest release for macOS (Apple silicon or Intel) or Windows from the
 [Releases page](https://github.com/SiebeLeysen/AstroTimeline/releases). The app checks for
 updates once per launch and asks before installing them. Updates are signed and refused if
 the signature does not match. On Linux, build it from source (see [For developers](#for-developers)).
@@ -59,10 +59,10 @@ you the first time you open it. This is expected and only happens once.
    or drop images onto the window. Capture dates, targets and exposure details are read from
    the file (EXIF and file name) where possible, and photos taken on the same night are
    grouped into a session.
-   - **Seestar or DWARF?** Choose *Seestar or DWARF* on the welcome card (or *Import smart
-     scope...* in Library > Sessions) and pick the SD card, USB drive or a copied folder.
+   - **Seestar or DWARF?** Choose *Seestar or DWARF* on the welcome card (or *Import > Seestar
+     or DWARF* in Library > Sessions) and pick the SD card, USB drive or a copied folder.
      Nights, targets and the scope's gear are made for you.
-   - **Own camera?** *Import subs folder* in Library > Sessions reads the headers of your FITS
+   - **Own camera?** *Import > Folder of subs* in Library > Sessions reads the headers of your FITS
      or XISF subs, so each night shows its integration per filter and the gear used.
 2. **Set your observing location** in Settings (decimal degrees, north and east positive).
    The Planner, rise and set times, weather and local events need it.
@@ -113,12 +113,16 @@ program in *Settings > Advanced: plate solving*. *Identify target* then appears 
 
 ### Smart telescopes (Seestar, DWARF)
 
-In Sessions, **Import smart scope...** takes a ZWO Seestar S50/S30 or Dwarflab DWARF II/3 folder: the SD card or USB drive itself, or a copy on your computer. The app recognises the folder, files every sub under its night, and makes the targets and the scope's gear for you. **Sync scope again** re-reads the same folder later and adds only new subs.
+In Sessions, **Import > Seestar or DWARF** takes a ZWO Seestar S50/S30 or Dwarflab DWARF II/3 folder: the SD card or USB drive itself, or a copy on your computer. The app recognises the folder, files every sub under its night, and makes the targets and the scope's gear for you. **Import > Sync smart scope again** re-reads the same folder later and adds only new subs.
 
 - Seestar: `MyWorks/<target>_sub/Light_<target>_<exp>s_<filter>_<YYYYMMDD-HHMMSS>.fit`.
 - DWARF: `DWARF_RAW_<target>_EXP_<exp>_GAIN_<gain>_<date-time>/`, with `shotsInfo.json` when present.
 
 Header values always win; the file and folder names only fill gaps. Stacked results the scope made (`Stacked_*`, `stacked*`) are left out of the subs. Times in file names are read in this computer's time zone.
+
+### Something not working?
+
+Use *Settings > Report a problem*, or [open an issue](https://github.com/SiebeLeysen/AstroTimeline/issues/new?template=bug_report.yml).
 
 ### More detail
 
@@ -141,6 +145,8 @@ npm run tauri build    # installers in src-tauri/target/release/bundle/
 
 To work on the UI without the Rust side, `npm run dev` with the mocked backend in
 [scripts/readme-media](scripts/readme-media/README.md) serves made-up sample data in the browser.
+
+To publish a version, see [docs/releasing.md](docs/releasing.md).
 
 The frontend lives in `src/` (pages, components, services, styles); the Rust backend,
 database and file reading in `src-tauri/src/`.

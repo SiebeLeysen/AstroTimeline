@@ -1,7 +1,7 @@
 [package]
 name = "astrotimeline"
-version = "1.0.5"
-description = "A Tauri App"
+version = "1.1.0"
+description = "Astrophotography journal on one timeline"
 authors = ["Siebe Leysen"]
 license = "GPL-3.0-only"
 edition = "2024"
@@ -33,11 +33,13 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 
 
 # Self-added dependencies
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 tauri-plugin-updater = "2.13.2"
 dirs = "7"
 futures-util = { version = "0.3", default-features = false }
-quick-xml = "0.37"
+quick-xml = "0.43"
+# Same version as tauri-plugin-dialog uses; shows the error when the library cannot be opened.
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

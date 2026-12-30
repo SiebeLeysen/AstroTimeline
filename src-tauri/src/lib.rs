@@ -25,6 +25,8 @@ mod smart_scope;
 mod maintenance_service;
 mod planned_session_repository;
 
+const ISSUES_URL: &str = "https://github.com/SiebeLeysen/AstroTimeline/issues";
+
 use database::Db;
 use events_service::CelestialEvent;
 use tauri::State;
@@ -459,7 +461,7 @@ async fn import_scope_folder(app: tauri::AppHandle, db: State<'_, Db>, again: bo
     let scan = folder.clone();
     let (scope, frames, stacked_skipped) = tauri::async_runtime::spawn_blocking(move || {
         let scope = smart_scope::detect(&scan)
-            .ok_or_else(|| "This doesn't look like a Seestar (MyWorks, *_sub) or DWARF (DWARF_RAW_*) folder. Use Import subs folder instead.".to_string())?;
+            .ok_or_else(|| "This doesn't look like a Seestar (MyWorks, *_sub) or DWARF (DWARF_RAW_*) folder. Use Import > Folder of subs instead.".to_string())?;
         let (paths, stacked) = smart_scope::split_stacked(sub_repository::collect_frames(&scan));
         let frames: Vec<_> = sub_repository::read_frames(paths)
             .into_iter()
@@ -666,7 +668,6 @@ fn update_photo(
     location_name: String,
     exposure_seconds: Option<f64>,
     exposure_count: Option<i64>,
-    equipment: String,
 ) -> Result<(), String> {
     photo_repository::update_photo(
         &db.lock(),
@@ -677,16 +678,42 @@ fn update_photo(
         location_name,
         exposure_seconds,
         exposure_count,
-        equipment,
     )
     .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn clear_photo_equipment(db: State<'_, Db>, id: String) -> Result<(), String> {
+    photo_repository::clear_equipment_note(&db.lock(), &id).map_err(|e| e.to_string())
+}
+
+// Without a library there is no window to show an error in, so this is a plain system dialog.
+fn show_open_error(error: &str) {
+    let location = database::database_path()
+        .map(|path| format!("\n\nLibrary file:\n{}", path.display()))
+        .unwrap_or_default();
+
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("AstroTimeline can't open your library")
+        .set_description(format!(
+            "AstroTimeline can't open your library, so it will close.\n\n{error}{location}\n\n\
+             Your photos are not affected. Keep the library file: copies made before an upgrade or a restore are \
+             in the same folder. For help, report the problem at {ISSUES_URL}"
+        ))
+        .show();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db = database::database_path()
-        .and_then(|path| Db::open(&path))
-        .expect("Failed to open the database");
+    let db = match database::database_path().and_then(|path| Db::open(&path)) {
+        Ok(db) => db,
+        Err(error) => {
+            eprintln!("Could not open the library: {error}");
+            show_open_error(&error);
+            std::process::exit(1);
+        }
+    };
 
     let builder = tauri::Builder::default().manage(db);
 
@@ -711,6 +738,7 @@ pub fn run() {
                 ungroup_photos,
                 set_photo_stage,
                 update_photo,
+                clear_photo_equipment,
                 get_settings,
                 save_settings,
                 fetch_celestial_events,

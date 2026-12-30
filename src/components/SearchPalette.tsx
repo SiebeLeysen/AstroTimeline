@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { getPhotos } from "../services/photoService";
+import { getPhotos, photoEquipment } from "../services/photoService";
 import { getTargets } from "../services/targetService";
 import { Photo } from "../types/photo";
 import { Target } from "../services/targetService";
@@ -76,7 +76,7 @@ export function SearchPalette({
     const seen = new Set<string>();
 
     for (const p of photos) {
-      const haystack = [p.target_name, p.notes, p.equipment, p.location_name].filter(Boolean);
+      const haystack = [p.target_name, p.notes, ...photoEquipment(p), p.location_name].filter(Boolean);
       const hit = haystack.find((h) => h!.toLowerCase().includes(q));
 
       if (!hit || seen.has(hit)) continue;
@@ -84,7 +84,7 @@ export function SearchPalette({
       seen.add(hit);
 
       const count = photos.filter((x) =>
-        [x.target_name, x.notes, x.equipment, x.location_name].some((h) => h === hit)
+        [x.target_name, x.notes, ...photoEquipment(x), x.location_name].some((h) => h === hit)
       ).length;
 
       out.push({

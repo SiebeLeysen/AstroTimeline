@@ -32,6 +32,9 @@ pub struct Photo {
     pub exposure_seconds: Option<f64>,
     pub exposure_count: Option<i64>,
 
+    // Names of the linked gear.
+    pub gear: Vec<String>,
+    // Free text from before the gear inventory, kept where it matched no gear.
     pub equipment: Option<String>,
 
     pub metadata_status: Option<String>,

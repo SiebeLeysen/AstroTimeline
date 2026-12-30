@@ -6,7 +6,8 @@ use std::{fs::File, io::BufReader};
 pub struct ExifData {
     pub capture_date: Option<String>,
     pub exposure_seconds: Option<f64>,
-    pub equipment: Option<String>,
+    pub camera: Option<String>,
+    pub lens: Option<String>,
     pub location: Option<String>,
 }
 
@@ -59,21 +60,16 @@ fn capture_date(exif: &Exif) -> Option<String> {
         .map(|d| d.format("%Y-%m-%dT%H:%M:%S").to_string())
 }
 
-fn equipment(exif: &Exif) -> Option<String> {
+fn camera(exif: &Exif) -> Option<String> {
     let make = ascii(exif, Tag::Make);
     let model = ascii(exif, Tag::Model);
-    let lens = ascii(exif, Tag::LensModel);
 
     // Many cameras repeat the make inside the model name.
-    let camera = match (make, model) {
+    match (make, model) {
         (Some(make), Some(model)) if model.starts_with(&make) => Some(model),
         (Some(make), Some(model)) => Some(format!("{} {}", make, model)),
         (make, model) => make.or(model),
-    };
-
-    let parts: Vec<String> = [camera, lens].into_iter().flatten().collect();
-
-    (!parts.is_empty()).then(|| parts.join(", "))
+    }
 }
 
 fn location(exif: &Exif) -> Option<String> {
@@ -98,7 +94,8 @@ pub fn read(path: &str) -> ExifData {
         exposure_seconds: rationals(&exif, Tag::ExposureTime)
             .and_then(|v| v.first().copied())
             .filter(|s| *s > 0.0),
-        equipment: equipment(&exif),
+        camera: camera(&exif),
+        lens: ascii(&exif, Tag::LensModel),
         location: location(&exif),
     }
 }

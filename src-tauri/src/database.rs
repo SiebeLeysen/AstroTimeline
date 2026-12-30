@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::{Connection, Result, Transaction, params};
 
+use crate::gear_repository::same_name;
+
 /// The one connection the app uses, shared through Tauri state.
 /// Cloning is cheap and shares the same connection, so async commands can move it into blocking tasks.
 #[derive(Clone)]
@@ -78,6 +80,7 @@ const MIGRATIONS: &[Migration] = &[
     foreign_keys_and_indexes_v2,
     gear_sessions_and_subs_v3,
     drop_astronomy_api_keys_v4,
+    equipment_text_and_presets_v5,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -564,6 +567,109 @@ fn drop_astronomy_api_keys_v4(conn: &Transaction) -> Result<()> {
     Ok(())
 }
 
+// v5: free-text equipment gives way to the gear inventory, and the Seestar presets, which v3 also
+// listed as the person's own gear, leave the inventory unless they are in use.
+fn equipment_text_and_presets_v5(conn: &Transaction) -> Result<()> {
+    link_equipment_text(conn)?;
+    remove_unused_preset_gear(conn)
+}
+
+// Links photos to the gear their equipment text names. The text is cleared only when every part of
+// it matched; otherwise all of it stays on the photo, so nothing typed is lost.
+fn link_equipment_text(conn: &Connection) -> Result<()> {
+    let gear: Vec<(String, String, Vec<String>)> = {
+        let mut stmt = conn.prepare("SELECT id, name, header_names FROM gear")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default()))
+        })?;
+        rows.collect::<Result<_>>()?
+    };
+    let photos: Vec<(String, String)> = {
+        let mut stmt = conn.prepare("SELECT id, equipment FROM photos WHERE TRIM(COALESCE(equipment, '')) <> ''")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_>>()?
+    };
+
+    for (photo_id, text) in photos {
+        let mut all_matched = true;
+
+        for part in text.split([',', ';', '+', '|', '\n', '\u{b7}']).map(str::trim).filter(|p| !p.is_empty()) {
+            let mut matched = false;
+
+            for (gear_id, name, aliases) in &gear {
+                if same_name(name, part) || aliases.iter().any(|a| same_name(a, part)) {
+                    matched = true;
+                    conn.execute(
+                        "INSERT OR IGNORE INTO photo_gear (photo_id, gear_id) VALUES (?1, ?2)",
+                        params![photo_id, gear_id],
+                    )?;
+                }
+            }
+
+            all_matched &= matched;
+        }
+
+        if all_matched {
+            conn.execute("UPDATE photos SET equipment = NULL WHERE id = ?1", [&photo_id])?;
+        }
+    }
+
+    Ok(())
+}
+
+// A preset stays when it is linked to a photo, session, sub or a setup of the person's own, or was edited.
+fn remove_unused_preset_gear(conn: &Connection) -> Result<()> {
+    for (_, scope, focal, aperture, camera, width, height) in DEFAULT_SETUPS {
+        for (kind, name, specs) in [
+            ("telescope", scope, [Some(focal), Some(aperture), None, None]),
+            ("camera", camera, [None, None, Some(width), Some(height)]),
+        ] {
+            conn.execute(
+                "
+                DELETE FROM gear
+                WHERE kind = ?1 AND name = ?2
+                  AND focal_length_mm IS ?3 AND aperture_mm IS ?4
+                  AND sensor_width_mm IS ?5 AND sensor_height_mm IS ?6
+                  AND pixel_size_um IS NULL AND notes = '' AND header_names = '[]' AND retired = 0
+                  AND id NOT IN (SELECT gear_id FROM photo_gear)
+                  AND id NOT IN (SELECT gear_id FROM session_gear)
+                  AND NOT EXISTS (SELECT 1 FROM subs WHERE gear.id IN (filter_id, telescope_id, camera_id))
+                  AND NOT EXISTS (
+                      SELECT 1 FROM equipment_setups s
+                      WHERE gear.id IN (s.telescope_id, s.camera_id) AND s.id NOT IN (?7, ?8, ?9, ?10)
+                  )
+                ",
+                params![
+                    kind, name, specs[0], specs[1], specs[2], specs[3],
+                    DEFAULT_SETUPS[0].0, DEFAULT_SETUPS[1].0, DEFAULT_SETUPS[2].0, DEFAULT_SETUPS[3].0
+                ],
+            )?;
+        }
+    }
+
+    // Foreign keys are off during migrations, so the presets' links are cleared here.
+    conn.execute_batch(
+        "
+        UPDATE equipment_setups SET telescope_id = NULL WHERE telescope_id NOT IN (SELECT id FROM gear);
+        UPDATE equipment_setups SET camera_id = NULL WHERE camera_id NOT IN (SELECT id FROM gear);
+        ",
+    )
+}
+
+/// Focal length, aperture, sensor width and sensor height of a built-in preset, by gear name.
+pub fn preset_specs(kind: &str, name: &str) -> (Option<f64>, Option<f64>, Option<f64>, Option<f64>) {
+    for (_, scope, focal, aperture, camera, width, height) in DEFAULT_SETUPS {
+        if kind == "telescope" && same_name(scope, name) {
+            return (Some(focal), Some(aperture), None, None);
+        }
+        if kind == "camera" && same_name(camera, name) {
+            return (None, None, Some(width), Some(height));
+        }
+    }
+
+    (None, None, None, None)
+}
+
 // Sensor sizes are the 1/2.8" and 1/1.2" sensors at 2.9 um pixels, using the telephoto camera.
 const DEFAULT_SETUPS: [(&str, &str, f64, f64, &str, f64, f64); 4] = [
     ("seestar-s50", "Seestar S50", 250.0, 50.0, "Sony IMX462 (built in)", 5.568, 3.132),
@@ -646,9 +752,76 @@ mod tests {
             12
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups"), 4);
-        // Every default setup has its telescope and camera in the gear inventory.
-        assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups WHERE telescope_id IS NULL OR camera_id IS NULL"), 0);
-        assert_eq!(count(&conn, "SELECT COUNT(*) FROM gear WHERE kind = 'telescope' AND focal_length_mm > 0"), 4);
+        // The presets are for the planner only; a new inventory holds no gear the person never added.
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM gear"), 0);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups WHERE telescope_id IS NOT NULL OR camera_id IS NOT NULL"), 0);
+    }
+
+    // A library as v1.0.5 left it.
+    fn library_at_v4() -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for migration in &MIGRATIONS[..4] {
+            migration(&tx).unwrap();
+        }
+        tx.pragma_update(None, "user_version", 4).unwrap();
+        tx.commit().unwrap();
+        conn
+    }
+
+    #[test]
+    fn v5_keeps_preset_gear_that_is_used_or_edited() {
+        let mut conn = library_at_v4();
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM gear"), 8);
+        conn.execute_batch(
+            "
+            INSERT INTO sessions (id, night, created_at) VALUES ('n1', '2026-01-01', 'now');
+            INSERT INTO subs (id, file_path, session_id, format, camera_id, imported_at)
+                SELECT 'sub1', '/a.fit', 'n1', 'fits', id, 'now' FROM gear WHERE name = 'Sony IMX462 (built in)';
+            INSERT INTO session_gear SELECT 'n1', id FROM gear WHERE name = 'Seestar S50';
+            UPDATE gear SET notes = 'Borrowed' WHERE name = 'Seestar S30';
+            ",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let mut stmt = conn.prepare("SELECT name FROM gear ORDER BY name").unwrap();
+        let names: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(names, ["Seestar S30", "Seestar S50", "Sony IMX462 (built in)"]);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM equipment_setups"), 4);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM session_gear"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
+    }
+
+    #[test]
+    fn v5_links_equipment_text_to_gear_and_keeps_what_it_cannot_match() {
+        let mut conn = library_at_v4();
+        conn.execute_batch(
+            "
+            INSERT INTO gear (id, kind, name, header_names, created_at) VALUES
+                ('g1', 'telescope', 'RedCat 51', '[]', 'now'),
+                ('g2', 'camera', 'ASI2600MC', '[\"ZWO ASI2600MC Pro\"]', 'now');
+            INSERT INTO photos (id, file_path, imported_at, equipment) VALUES
+                ('all', '/a.jpg', 'now', 'redcat51 \u{b7} ZWO ASI2600MC PRO'),
+                ('some', '/b.jpg', 'now', 'RedCat 51, borrowed mount'),
+                ('none', '/c.jpg', 'now', 'Canon EOS 6D'),
+                ('empty', '/d.jpg', 'now', '');
+            ",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let note = |id: &str| -> Option<String> {
+            conn.query_row("SELECT equipment FROM photos WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(note("all"), None);
+        assert_eq!(note("some").as_deref(), Some("RedCat 51, borrowed mount"));
+        assert_eq!(note("none").as_deref(), Some("Canon EOS 6D"));
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM photo_gear WHERE photo_id = 'all'"), 2);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM photo_gear WHERE photo_id = 'some' AND gear_id = 'g1'"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM photo_gear"), 3);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use crate::exif_service;
 use crate::filename_parser;
+use crate::gear_repository;
 use crate::models::Photo;
 use crate::target_repository;
 use rusqlite::{Connection, OptionalExtension, Result, params};
@@ -79,6 +80,22 @@ pub fn find_duplicates(conn: &Connection) -> Result<Vec<String>> {
     Ok(extras)
 }
 
+// Links the camera and lens a file names, adding them to the inventory when they are new.
+fn link_gear(conn: &Connection, photo_id: &str, exif: &exif_service::ExifData) -> Result<()> {
+    for (kind, name) in [("camera", &exif.camera), ("telescope", &exif.lens)] {
+        let Some(name) = name else { continue };
+
+        if let Some(gear_id) = gear_repository::match_or_create(conn, kind, name)? {
+            conn.execute(
+                "INSERT OR IGNORE INTO photo_gear (photo_id, gear_id) VALUES (?1, ?2)",
+                params![photo_id, gear_id],
+            )?;
+        }
+    }
+
+    Ok(())
+}
+
 // Returns false when the photo is already in the library.
 pub fn insert_photo(conn: &Connection, file_path: String) -> Result<bool> {
     if is_duplicate(conn, &file_path)? {
@@ -91,6 +108,8 @@ pub fn insert_photo(conn: &Connection, file_path: String) -> Result<bool> {
         Some(name) => Some(target_repository::get_or_create(conn, name)?),
         None => None,
     };
+
+    let id = Uuid::new_v4().to_string();
 
     conn.execute(
         "
@@ -106,13 +125,12 @@ pub fn insert_photo(conn: &Connection, file_path: String) -> Result<bool> {
             location_name,
             location_source,
             exposure_seconds,
-            equipment,
             target_id
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
         ",
         params![
-            Uuid::new_v4().to_string(),
+            id,
             file_path,
             chrono::Utc::now().to_rfc3339(),
             "partial",
@@ -123,10 +141,11 @@ pub fn insert_photo(conn: &Connection, file_path: String) -> Result<bool> {
             exif.location,
             exif.location.as_ref().map(|_| "exif"),
             exif.exposure_seconds,
-            exif.equipment,
             target_id
         ],
     )?;
+
+    link_gear(conn, &id, &exif)?;
 
     Ok(true)
 }
@@ -161,15 +180,14 @@ pub fn refresh_metadata(conn: &Connection, id: String) -> Result<()> {
                 WHEN (capture_date IS NULL OR capture_date = '') AND ?2 IS NOT NULL THEN 'exif'
                 ELSE capture_date_source END,
             capture_date = COALESCE(NULLIF(capture_date, ''), ?2),
-            target_source = CASE WHEN ?7 IS NOT NULL THEN 'filename' ELSE target_source END,
-            target_name = CASE WHEN ?7 IS NOT NULL THEN ?3 ELSE target_name END,
-            target_id = COALESCE(target_id, ?7),
+            target_source = CASE WHEN ?6 IS NOT NULL THEN 'filename' ELSE target_source END,
+            target_name = CASE WHEN ?6 IS NOT NULL THEN ?3 ELSE target_name END,
+            target_id = COALESCE(target_id, ?6),
             location_source = CASE
                 WHEN (location_name IS NULL OR location_name = '') AND ?4 IS NOT NULL THEN 'exif'
                 ELSE location_source END,
             location_name = COALESCE(NULLIF(location_name, ''), ?4),
-            exposure_seconds = COALESCE(exposure_seconds, ?5),
-            equipment = COALESCE(NULLIF(equipment, ''), ?6)
+            exposure_seconds = COALESCE(exposure_seconds, ?5)
         WHERE id = ?1
         ",
         params![
@@ -178,15 +196,43 @@ pub fn refresh_metadata(conn: &Connection, id: String) -> Result<()> {
             target,
             exif.location,
             exif.exposure_seconds,
-            exif.equipment,
             target_id
         ],
     )?;
 
+    let has_gear: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM photo_gear WHERE photo_id = ?1)
+             OR EXISTS (SELECT 1 FROM photos WHERE id = ?1 AND TRIM(COALESCE(equipment, '')) <> '')",
+        [&id],
+        |row| row.get(0),
+    )?;
+
+    if !has_gear {
+        link_gear(conn, &id, &exif)?;
+    }
+
     Ok(())
 }
 
+// Names of the gear linked to each photo, telescope first.
+fn gear_names(conn: &Connection) -> Result<std::collections::HashMap<String, Vec<String>>> {
+    let mut stmt = conn.prepare(
+        "SELECT l.photo_id, g.name FROM photo_gear l JOIN gear g ON g.id = l.gear_id
+         ORDER BY CASE g.kind WHEN 'telescope' THEN 0 WHEN 'camera' THEN 1 WHEN 'mount' THEN 2 WHEN 'filter' THEN 3 ELSE 4 END,
+                  g.name COLLATE NOCASE",
+    )?;
+    let mut names: std::collections::HashMap<String, Vec<String>> = Default::default();
+
+    for row in stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))? {
+        let (photo_id, name) = row?;
+        names.entry(photo_id).or_default().push(name);
+    }
+
+    Ok(names)
+}
+
 pub fn get_photos(conn: &Connection) -> Result<Vec<Photo>> {
+    let mut gear = gear_names(conn)?;
     let mut stmt = conn.prepare(
         "
         SELECT
@@ -250,10 +296,17 @@ pub fn get_photos(conn: &Connection) -> Result<Vec<Photo>> {
             rotation_deg: row.get(19)?,
             group_id: row.get(20)?,
             stage: row.get(21)?,
+            gear: Vec::new(),
         })
     })?;
 
-    let photos = rows.filter_map(Result::ok).collect();
+    let photos = rows
+        .filter_map(Result::ok)
+        .map(|mut photo| {
+            photo.gear = gear.remove(&photo.id).unwrap_or_default();
+            photo
+        })
+        .collect();
 
     Ok(photos)
 }
@@ -353,7 +406,6 @@ pub fn update_photo(
     location_name: String,
     exposure_seconds: Option<f64>,
     exposure_count: Option<i64>,
-    equipment: String,
 ) -> Result<()> {
     let target_name: Option<String> = match &target_id {
         Some(target_id) => conn
@@ -371,13 +423,12 @@ pub fn update_photo(
         UPDATE photos
         SET
             target_name = ?2,
-            target_id = ?9,
+            target_id = ?8,
             capture_date = ?3,
             notes = ?4,
             location_name = ?5,
             exposure_seconds = ?6,
-            exposure_count = ?7,
-            equipment = ?8
+            exposure_count = ?7
         WHERE id = ?1
         ",
         params![
@@ -388,10 +439,16 @@ pub fn update_photo(
             location_name,
             exposure_seconds,
             exposure_count,
-            equipment,
             target_id
         ],
     )?;
+
+    Ok(())
+}
+
+/// Removes the free-text equipment a photo kept from before the gear inventory.
+pub fn clear_equipment_note(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("UPDATE photos SET equipment = NULL WHERE id = ?1", [id])?;
 
     Ok(())
 }

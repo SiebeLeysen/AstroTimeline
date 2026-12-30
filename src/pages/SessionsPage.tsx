@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { notify } from "../components/toast";
+import { ActionMenu } from "../components/ActionMenu";
 import { DatePicker } from "../components/DatePicker";
 import { CalendarHeatmap } from "../components/CalendarHeatmap";
 import { Lightbox } from "../components/Lightbox";
@@ -222,23 +223,19 @@ export function SessionsPage({ intent = null }: { intent?: LibraryIntent | null 
       title="Sessions"
       subtitle="Every night out: subs per filter, conditions, gear and the image it led to."
       actions={
-        <div className="import-menu">
-          <button className="import-button" disabled={importing} onClick={() => runImport("folder")} title="A folder of FITS or XISF subs, any number of nights">
-            {importing ? "Reading headers..." : "Import subs folder"}
-          </button>
-          <button className="import-button secondary" disabled={importing} onClick={() => runImport("files")}>Import files</button>
-          <button className="import-button secondary" disabled={importing} onClick={() => runScopeImport(false)} title="A Seestar S50/S30 or DWARF II/3 card, drive or copied folder: sessions, targets and gear are made for you">
-            Import smart scope...
-          </button>
-          {lastScopeFolder && (
-            <button className="import-button secondary" disabled={importing} onClick={() => runScopeImport(true)} title={`Read ${lastScopeFolder} again and add only new subs`}>
-              Sync scope again
-            </button>
-          )}
-          <button className="import-button secondary" disabled={importing} onClick={() => setImportNight(importNight ? null : tonightKey())}>
-            Import a night...
-          </button>
-        </div>
+        <ActionMenu
+          label={importing ? "Reading headers..." : "Import"}
+          disabled={importing}
+          actions={[
+            { label: "Folder of subs", detail: "FITS or XISF, any number of nights", onClick: () => void runImport("folder") },
+            { label: "Seestar or DWARF", detail: "Its card, drive or a copied folder", onClick: () => void runScopeImport(false) },
+            ...(lastScopeFolder
+              ? [{ label: "Sync smart scope again", detail: `Only new subs from ${lastScopeFolder}`, onClick: () => void runScopeImport(true) }]
+              : []),
+            { label: "Single files", detail: "Pick FITS or XISF files yourself", onClick: () => void runImport("files") },
+            { label: "Folder for one night", detail: "For subs without a date in their header", onClick: () => setImportNight(tonightKey()) },
+          ]}
+        />
       }
     />
   );

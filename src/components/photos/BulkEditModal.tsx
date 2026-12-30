@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Dropdown } from "../Dropdown";
 import { TargetPicker } from "../TargetPicker";
+import { GearPicker } from "../gear/GearPicker";
+import { Gear, listGear } from "../../services/gearService";
 import { Target } from "../../services/targetService";
 
 export interface BulkChanges {
   targetId: string;
-  equipment: string;
+  gearIds: string[];
   location: string;
   stage: string;
 }
@@ -22,9 +24,14 @@ interface Props {
 
 export function BulkEditModal({ count, targets, busy, onTargetCreated, onApply, onClose }: Props) {
   const [targetId, setTargetId] = useState("");
-  const [equipment, setEquipment] = useState("");
+  const [gear, setGear] = useState<Gear[]>([]);
+  const [gearIds, setGearIds] = useState<string[]>([]);
   const [location, setLocation] = useState("");
   const [stage, setStage] = useState("");
+
+  useEffect(() => {
+    listGear().then(setGear).catch((e) => console.error("Could not load gear:", e));
+  }, []);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -38,8 +45,8 @@ export function BulkEditModal({ count, targets, busy, onTargetCreated, onApply, 
         <label>Target</label>
         <TargetPicker targets={targets} value={targetId} onChange={setTargetId} onCreated={onTargetCreated} />
 
-        <label>Equipment</label>
-        <input className="metadata-input" value={equipment} onChange={(e) => setEquipment(e.target.value)} />
+        <label>Add gear</label>
+        <GearPicker gear={gear} selected={gearIds} onChange={setGearIds} />
 
         <label>Location</label>
         <input className="metadata-input" value={location} onChange={(e) => setLocation(e.target.value)} />
@@ -62,7 +69,7 @@ export function BulkEditModal({ count, targets, busy, onTargetCreated, onApply, 
             Cancel
           </button>
 
-          <button className="save-button" onClick={() => onApply({ targetId, equipment, location, stage })} disabled={busy}>
+          <button className="save-button" onClick={() => onApply({ targetId, gearIds, location, stage })} disabled={busy}>
             Apply
           </button>
         </div>

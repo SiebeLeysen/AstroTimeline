@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { Photo } from "../types/photo";
+import { photoEquipment } from "./photoService";
 import { moonStatus } from "../components/timeline/moon";
 import type { WeatherForecast } from "./planner/plannerService";
 
@@ -257,7 +258,7 @@ export function groupSessions(photos: Photo[]): Session[] {
         date: new Date(y, m - 1, d),
         photos: list,
         targets: unique(list.map((p) => p.target_name)),
-        equipment: unique(list.map((p) => p.equipment)),
+        equipment: unique(list.flatMap(photoEquipment)),
         seconds: integrationSeconds(list),
         moonName: moon.name,
         moonIllumination: moon.illumination,

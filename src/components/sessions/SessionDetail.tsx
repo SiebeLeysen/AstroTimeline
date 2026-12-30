@@ -211,7 +211,7 @@ export function SessionDetail(props: Props) {
           <h3><Term of="sub">Subs</Term> per filter</h3>
           {filters.length === 0 ? (
             <p className="muted">
-              No subframes imported for this night. Use Import subs to read the headers of its FITS or XISF files.
+              No subframes imported for this night. Use Import to read the headers of its FITS or XISF files.
             </p>
           ) : (
             <table className="filter-table">

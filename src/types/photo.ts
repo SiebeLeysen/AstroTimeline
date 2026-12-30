@@ -28,6 +28,9 @@ export interface Photo {
   exposure_seconds?: number;
   exposure_count?: number;
 
+  // Names of the linked gear.
+  gear?: string[];
+  // Free text from before the gear inventory, kept where it matched no gear.
   equipment?: string;
 
   metadata_status?: string;
