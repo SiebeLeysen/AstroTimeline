@@ -52,7 +52,11 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
+            target: aarch64-apple-darwin
+          - platform: macos-latest
+            target: x86_64-apple-darwin
           - platform: windows-latest
+            target: x86_64-pc-windows-msvc
 
     runs-on: ${{ matrix.platform }}
 
@@ -69,9 +73,44 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+          targets: ${{ matrix.target }}
 
       - name: Install Dependencies
         run: npm ci
+
+      # Without the Apple secrets the build stays ad-hoc signed. They are only exported when all are
+      # set, because the bundler fails on an empty certificate. See docs/releasing.md.
+      - name: Use the Apple certificate if there is one
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          ACCOUNT: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set_count=0
+          for value in "$CERTIFICATE" "$CERTIFICATE_PASSWORD" "$IDENTITY" "$ACCOUNT" "$APP_PASSWORD" "$TEAM"; do
+            if [ -n "$value" ]; then set_count=$((set_count + 1)); fi
+          done
+
+          if [ "$set_count" -eq 0 ]; then
+            echo "::notice::No Apple secrets, so this build is ad-hoc signed and not notarised."
+            exit 0
+          elif [ "$set_count" -ne 6 ]; then
+            echo "::error::Only $set_count of the 6 Apple secrets are set. Set all of them or none."
+            exit 1
+          fi
+
+          {
+            echo "APPLE_CERTIFICATE=$(printf '%s' "$CERTIFICATE" | tr -d '\r\n')"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            echo "APPLE_ID=$ACCOUNT"
+            echo "APPLE_PASSWORD=$APP_PASSWORD"
+            echo "APPLE_TEAM_ID=$TEAM"
+          } >> "$GITHUB_ENV"
 
       - name: Build & Upload
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
@@ -88,7 +127,7 @@ jobs:
           # releases/latest/download/latest.json. Enabled only here, so local and CI builds
           # need no signing key.
           includeUpdaterJson: true
-          args: --config src-tauri/tauri.release.conf.json
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
 
   publish-release:
     needs: [create-release, build]

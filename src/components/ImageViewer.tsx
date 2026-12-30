@@ -80,6 +80,10 @@ export function ImageViewer({ path, title }: Props) {
             onLoad={(e) =>
               setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })
             }
+            onError={() => {
+              setSrc(null);
+              setError("This image could not be shown.");
+            }}
             onDoubleClick={() => (zoom === null ? pan.actualSize() : pan.reset())}
           />
         )}

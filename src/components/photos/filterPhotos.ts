@@ -1,4 +1,5 @@
 import { Photo } from "../../types/photo";
+import { photoEquipment } from "../../services/photoService";
 import { targetDisplayName } from "../../services/astronomy/catalogNames";
 
 export interface PhotoFilterState {
@@ -18,7 +19,7 @@ export function photoFacets(photos: Photo[]) {
 
     return {
         targets: uniq(photos.map((p) => p.target_name)),
-        equipment: uniq(photos.map((p) => p.equipment)),
+        equipment: uniq(photos.flatMap(photoEquipment)),
         years: uniq(photos.map(yearOf)).reverse(),
     };
 }
@@ -31,10 +32,10 @@ export function filterPhotos(photos: Photo[], f: PhotoFilterState, commonNames: 
 
     const matches = (p: Photo) =>
         (!f.target || p.target_name === f.target) &&
-        (!f.equipment || p.equipment === f.equipment) &&
+        (!f.equipment || photoEquipment(p).includes(f.equipment)) &&
         (!f.year || yearOf(p) === f.year) &&
         (!q ||
-            [p.target_name, name(p), p.notes, p.equipment, p.location_name]
+            [p.target_name, name(p), p.notes, ...photoEquipment(p), p.location_name]
                 .filter(Boolean)
                 .join(" ")
                 .toLowerCase()

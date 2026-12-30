@@ -1,5 +1,5 @@
 use crate::database::{self, LATEST_VERSION};
-use rusqlite::{Connection, DatabaseName, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, MAIN_DB, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -91,7 +91,7 @@ pub fn restore(conn: &mut Connection, source: &Path, keep_current_at: &Path) -> 
 
     let kept = machine_settings(conn)?;
 
-    conn.restore(DatabaseName::Main, source, None::<fn(rusqlite::backup::Progress)>)
+    conn.restore(MAIN_DB, source, None::<fn(rusqlite::backup::Progress)>)
         .map_err(|e| e.to_string())?;
 
     database::migrate(conn).map_err(|e| e.to_string())?;

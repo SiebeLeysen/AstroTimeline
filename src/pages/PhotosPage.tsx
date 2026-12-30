@@ -25,6 +25,7 @@ import { useCatalogNames } from "../hooks/useCatalogNames";
 import { useLibraryPhotos, usePhotoThumbnails } from "../hooks/useLibraryPhotos";
 import { usePhotoImport } from "../hooks/usePhotoImport";
 import { catalogDesignationKey, targetDisplayName } from "../services/astronomy/catalogNames";
+import { getPhotoGear, setPhotoGear } from "../services/gearService";
 import { relinkPhotos } from "../services/maintenanceService";
 import { getTargets, Target } from "../services/targetService";
 import { notify } from "../components/toast";
@@ -226,6 +227,8 @@ export function PhotosPage({ intent = null }: { intent?: LibraryIntent | null } 
 
     function applyBulkEdit(changes: BulkChanges) {
         return withBusy(async () => {
+            const links = changes.gearIds.length > 0 ? await getPhotoGear() : [];
+
             for (const id of checked) {
                 const p = photos.find((x) => x.id === id);
 
@@ -240,10 +243,15 @@ export function PhotosPage({ intent = null }: { intent?: LibraryIntent | null } 
                         locationName: changes.location.trim() || p.location_name || "",
                         exposureSeconds: p.exposure_seconds ?? null,
                         exposureCount: p.exposure_count ?? null,
-                        equipment: changes.equipment.trim() || p.equipment || "",
                     },
                     true,
                 );
+
+                if (changes.gearIds.length > 0) {
+                    const linked = links.filter((l) => l.photo_id === id).map((l) => l.gear_id);
+
+                    await setPhotoGear(id, [...new Set([...linked, ...changes.gearIds])]);
+                }
 
                 if (changes.stage) await setPhotoStage(id, changes.stage === "none" ? null : changes.stage);
             }

@@ -1,6 +1,7 @@
 import { usePanZoom } from "../hooks/usePanZoom";
 import { useEffect, useState } from "react";
 
+import { photoEquipment } from "../services/photoService";
 import { loadImage } from "../services/imageService";
 import { formatDuration } from "../utils/format";
 import { Photo } from "../types/photo";
@@ -132,7 +133,7 @@ export function Lightbox({ photos, targetNames, index, onIndex, onClose }: Props
         : undefined,
     ],
     ["Integration", seconds > 0 ? formatDuration(seconds) : undefined],
-    ["Equipment", photo.equipment],
+    ["Equipment", photoEquipment(photo).join(", ") || undefined],
     ["Location", photo.location_name],
     [
       "Sky position",

@@ -7,6 +7,7 @@ import { CatalogObject } from "../services/planner/plannerService";
 import { SOLAR_NAMES } from "../services/planner/solarSystem";
 import { bestNights } from "../services/planner/visibility";
 import { exportCard } from "../services/exportCard";
+import { photoEquipment } from "../services/photoService";
 import { loadThumbnail } from "../services/imageService";
 import { groupSessions, integrationSeconds } from "../services/sessionService";
 import { formatDuration } from "../utils/format";
@@ -34,7 +35,7 @@ export function TargetOverview({ name, photos, goalHours, object, tonight }: Pro
     [object, tonight]
   );
 
-  const equipment = [...new Set(photos.map((p) => p.equipment).filter((e): e is string => !!e))];
+  const equipment = [...new Set(photos.map((p) => photoEquipment(p).join(", ")).filter(Boolean))];
 
   async function handleExport() {
     setExporting(true);

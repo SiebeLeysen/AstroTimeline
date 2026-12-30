@@ -215,10 +215,13 @@ pub fn match_or_create(conn: &Connection, kind: &str, header_name: &str) -> Resu
     }
 
     let id = Uuid::new_v4().to_string();
+    // A Seestar's optics and sensor are known, so they do not need typing in.
+    let specs = crate::database::preset_specs(kind, header_name);
 
     conn.execute(
-        "INSERT INTO gear (id, kind, name, notes, created_at) VALUES (?1, ?2, ?3, 'Added from file headers', datetime('now'))",
-        params![id, kind, header_name],
+        "INSERT INTO gear (id, kind, name, notes, focal_length_mm, aperture_mm, sensor_width_mm, sensor_height_mm, created_at)
+         VALUES (?1, ?2, ?3, 'Added from file headers', ?4, ?5, ?6, ?7, datetime('now'))",
+        params![id, kind, header_name, specs.0, specs.1, specs.2, specs.3],
     )?;
 
     Ok(Some(id))
@@ -269,6 +272,10 @@ mod tests {
         assert_eq!(cam.header_names, vec!["ZWO ASI2600MM Pro".to_string()]);
         assert_eq!(match_or_create(&conn, "camera", "ZWO  ASI2600MM PRO").unwrap(), Some(cam.id.clone()));
         assert_eq!(match_or_create(&conn, "camera", "asi2600mm").unwrap(), Some(cam.id));
+
+        // A Seestar gets its known optics, so the planner can use it straight away.
+        let seestar = match_or_create(&conn, "telescope", "SEESTAR S50").unwrap().unwrap();
+        assert_eq!(get_gear(&conn, &seestar).unwrap().unwrap().focal_length_mm, Some(250.0));
 
         // The same name as another kind is a different item.
         let filter = match_or_create(&conn, "filter", "ASI2600MM").unwrap().unwrap();

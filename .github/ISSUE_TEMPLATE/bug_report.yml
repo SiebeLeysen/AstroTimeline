@@ -1,0 +1,33 @@
+name: Report a problem
+description: Something in AstroTimeline does not work as you expect.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This form is public. Please leave out your exact location and private file paths.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead. Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: AstroTimeline version
+      description: Shown in Settings, under About.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Computer
+      placeholder: e.g. macOS 26 on Apple silicon, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files or telescope involved
+      description: For example a Seestar S50 folder, or 16-bit TIFFs from PixInsight.

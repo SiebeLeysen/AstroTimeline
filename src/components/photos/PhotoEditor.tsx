@@ -9,6 +9,7 @@ import { GearPicker } from "../gear/GearPicker";
 import { Gear, getPhotoGear, listGear, PhotoGear, setPhotoGear } from "../../services/gearService";
 import {
     addPhotoEventTag,
+    clearPhotoEquipment,
     getPhotoEventTags,
     PhotoEventTag,
     removePhotoEventTag,
@@ -36,7 +37,6 @@ interface Form {
     location: string;
     seconds: string;
     count: string;
-    equipment: string;
 }
 
 function formFor(photo: Photo): Form {
@@ -47,7 +47,6 @@ function formFor(photo: Photo): Form {
         location: photo.location_name ?? "",
         seconds: photo.exposure_seconds?.toString() ?? "",
         count: photo.exposure_count?.toString() ?? "",
-        equipment: photo.equipment ?? "",
     };
 }
 
@@ -121,7 +120,6 @@ export function PhotoEditor(props: Props) {
                 locationName: form.location,
                 exposureSeconds: seconds > 0 ? seconds : null,
                 exposureCount: count > 0 ? count : null,
-                equipment: form.equipment,
             });
 
             await props.onSaved();
@@ -144,8 +142,18 @@ export function PhotoEditor(props: Props) {
         try {
             await setPhotoGear(photo.id, ids);
             setLinks(await getPhotoGear());
+            await props.onSaved();
         } catch (e) {
             notify(`Could not link the gear: ${e}`, "error");
+        }
+    }
+
+    async function removeNote() {
+        try {
+            await clearPhotoEquipment(photo.id);
+            await props.onSaved();
+        } catch (e) {
+            notify(`Could not remove the note: ${e}`, "error");
         }
     }
 
@@ -290,13 +298,14 @@ export function PhotoEditor(props: Props) {
                 onChange={changeGear}
             />
 
-            <label>Equipment notes</label>
-            <textarea
-                className="metadata-textarea compact-textarea"
-                value={form.equipment}
-                placeholder="Telescope, camera, mount, filters"
-                onChange={(e) => set({ equipment: e.target.value })}
-            />
+            {photo.equipment?.trim() && (
+                <div className="equipment-note">
+                    <p className="muted">Older equipment note: {photo.equipment}</p>
+                    <button className="close-button" onClick={removeNote} title="Remove it once the gear above covers it">
+                        Remove note
+                    </button>
+                </div>
+            )}
 
             <label>Description</label>
             <textarea

@@ -80,6 +80,17 @@ export async function refreshPhotoMetadata(
   });
 }
 
+// What a photo was taken with: its linked gear, plus any older free-text note.
+export function photoEquipment(photo: Pick<Photo, "gear" | "equipment">): string[] {
+  const note = photo.equipment?.trim();
+
+  return [...(photo.gear ?? []), ...(note ? [note] : [])];
+}
+
+export function clearPhotoEquipment(id: string) {
+  return invoke("clear_photo_equipment", { id });
+}
+
 export interface PhotoMetadata {
   targetId: string | null;
   captureDate: string;
@@ -87,7 +98,6 @@ export interface PhotoMetadata {
   locationName: string;
   exposureSeconds: number | null;
   exposureCount: number | null;
-  equipment: string;
 }
 
 export async function updatePhoto(

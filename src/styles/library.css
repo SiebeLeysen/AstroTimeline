@@ -1704,3 +1704,10 @@
   border-color: rgba(var(--red-rgb), 0.5);
   background: rgba(var(--red-rgb), 0.12);
 }
+
+.equipment-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

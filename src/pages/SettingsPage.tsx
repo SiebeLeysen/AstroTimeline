@@ -12,6 +12,7 @@ import {
   saveSettings,
 } from "../services/astronomy/eventService";
 import { PageHeader } from "../components/PageHeader";
+import { reportProblem } from "../services/reportProblem";
 import { checkForUpdates } from "../services/updateService";
 
 // Empty is allowed (no location yet); anything else must be a number in range.
@@ -268,6 +269,10 @@ export function SettingsPage() {
         <div className="path-row">
           <button className="close-button" onClick={handleCheckUpdates} disabled={checkingUpdates}>
             {checkingUpdates ? "Checking..." : "Check for updates"}
+          </button>
+
+          <button className="close-button" onClick={reportProblem} title="Opens a form on GitHub in your browser">
+            Report a problem
           </button>
         </div>
 

@@ -168,17 +168,20 @@ struct XisfProperties {
 fn parse_xisf_xml(xml: &[u8]) -> Result<(Keywords, XisfProperties), String> {
     use quick_xml::events::Event;
     use quick_xml::reader::Reader;
+    use quick_xml::{XmlVersion, escape::resolve_predefined_entity};
 
-    let mut reader = Reader::from_reader(xml);
+    // XISF headers are UTF-8; a stray byte in one keyword should not cost the whole header.
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     let mut keywords = Keywords::new();
     let mut props = XisfProperties { values: HashMap::new(), image_type: None, geometry: None };
-    let mut buf = Vec::new();
-    // A String property may hold its value as element text rather than an attribute.
-    let mut open_property: Option<String> = None;
+    // A String property may hold its value as element text rather than an attribute. The text can
+    // arrive in pieces (an entity such as &amp; is one of its own), so it is gathered until the tag closes.
+    let mut open_property: Option<(String, String)> = None;
     let mut image_seen = false;
 
     loop {
-        let event = reader.read_event_into(&mut buf).map_err(|e| format!("The XISF header is not valid XML: {}", e))?;
+        let event = reader.read_event().map_err(|e| format!("The XISF header is not valid XML: {}", e))?;
 
         match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
@@ -187,15 +190,15 @@ fn parse_xisf_xml(xml: &[u8]) -> Result<(Keywords, XisfProperties), String> {
                     .attributes()
                     .flatten()
                     .filter_map(|a| {
-                        let key = String::from_utf8_lossy(a.key.local_name().as_ref()).to_string();
-                        let value = a.unescape_value().ok()?.to_string();
+                        let key = a.key.local_name().as_ref().to_string();
+                        let value = a.normalized_value(XmlVersion::Implicit1_0).ok()?.to_string();
                         Some((key, value))
                     })
                     .collect();
 
                 match e.local_name().as_ref() {
                     // Only the first image describes the frame; later ones are thumbnails or masks.
-                    b"Image" if !image_seen => {
+                    "Image" if !image_seen => {
                         image_seen = true;
                         props.image_type = attrs.get("imageType").cloned();
                         props.geometry = attrs.get("geometry").and_then(|g| {
@@ -203,19 +206,19 @@ fn parse_xisf_xml(xml: &[u8]) -> Result<(Keywords, XisfProperties), String> {
                             Some((parts.next()??, parts.next()??))
                         });
                     }
-                    b"FITSKeyword" => {
+                    "FITSKeyword" => {
                         if let (Some(name), Some(value)) = (attrs.get("name"), attrs.get("value")) {
                             if let Some(value) = fits_value(value) {
                                 keywords.entry(name.trim().to_uppercase()).or_insert(value);
                             }
                         }
                     }
-                    b"Property" => {
+                    "Property" => {
                         if let Some(id) = attrs.get("id") {
                             if let Some(value) = attrs.get("value") {
                                 props.values.insert(id.clone(), value.trim().to_string());
                             } else if is_start {
-                                open_property = Some(id.clone());
+                                open_property = Some((id.clone(), String::new()));
                             }
                         }
                     }
@@ -223,18 +226,32 @@ fn parse_xisf_xml(xml: &[u8]) -> Result<(Keywords, XisfProperties), String> {
                 }
             }
             Event::Text(ref t) => {
-                if let Some(id) = open_property.take() {
-                    if let Ok(text) = t.unescape() {
-                        props.values.insert(id, text.trim().to_string());
+                if let Some((_, text)) = &mut open_property {
+                    text.push_str(&t.xml10_content());
+                }
+            }
+            Event::CData(ref t) => {
+                if let Some((_, text)) = &mut open_property {
+                    text.push_str(&t.xml10_content());
+                }
+            }
+            Event::GeneralRef(ref r) => {
+                if let Some((_, text)) = &mut open_property {
+                    if let Ok(Some(c)) = r.resolve_char_ref() {
+                        text.push(c);
+                    } else if let Some(known) = resolve_predefined_entity(r) {
+                        text.push_str(known);
                     }
                 }
             }
-            Event::End(_) => open_property = None,
+            Event::End(_) => {
+                if let Some((id, text)) = open_property.take() {
+                    props.values.insert(id, text.trim().to_string());
+                }
+            }
             Event::Eof => break,
             _ => {}
         }
-
-        buf.clear();
     }
 
     Ok((keywords, props))
@@ -494,7 +511,7 @@ pub mod tests {
 <xisf version="1.0" xmlns="http://www.pixinsight.com/xisf">
   <Image geometry="4144:2822:1" sampleFormat="UInt16" imageType="Light" location="attachment:4096:23390336">
     <Property id="Instrument:ExposureTime" type="Float32" value="120"/>
-    <Property id="Instrument:Filter:Name" type="String">OIII</Property>
+    <Property id="Instrument:Filter:Name" type="String">OIII &amp; H&#946;</Property>
     <Property id="Observation:Time:Start" type="TimePoint" value="2024-03-02T01:10:00Z"/>
     <Property id="Observation:Object:Name" type="String">NGC 2244</Property>
     <FITSKeyword name="GAIN" value="139" comment="Sensor gain"/>
@@ -511,7 +528,7 @@ pub mod tests {
         assert_eq!(f.format, "xisf");
         assert_eq!(f.frame_type, "light");
         assert_eq!(f.exposure_seconds, Some(120.0));
-        assert_eq!(f.filter.as_deref(), Some("OIII"));
+        assert_eq!(f.filter.as_deref(), Some("OIII & Hβ"));
         assert_eq!(f.captured_at.as_deref(), Some("2024-03-02T01:10:00Z"));
         assert_eq!(f.object.as_deref(), Some("NGC 2244"));
         assert_eq!(f.gain, Some(139.0));

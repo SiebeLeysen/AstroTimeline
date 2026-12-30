@@ -15,6 +15,7 @@ import { useFeatures } from "./hooks/useFeatures";
 import { TimelineItem } from "./types/timeline";
 import { openImageWindow } from "./services/imageService";
 import { onMenuCommand } from "./services/appMenu";
+import { reportProblem } from "./services/reportProblem";
 import { checkForUpdates } from "./services/updateService";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { notify } from "./components/toast";
@@ -88,6 +89,8 @@ function AppContent() {
   useEffect(() => onMenuCommand((command) => {
     if (command === "search") {
       setSearchOpen((open) => !open);
+    } else if (command === "report") {
+      void reportProblem();
     } else {
       openPage(command.slice("page:".length) as Page);
     }
